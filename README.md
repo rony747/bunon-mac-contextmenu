@@ -8,6 +8,8 @@ documents, and opening folders in a terminal — inspired by
 
 ![The Convert → Image menu in Finder](Docs/menu.jpg)
 
+![Editing a custom action](Docs/action-editor.jpg)
+
 ## What it does
 
 Right-click any file, several files, or a folder in Finder and choose **Bunon Context**:

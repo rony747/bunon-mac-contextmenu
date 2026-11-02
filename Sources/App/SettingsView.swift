@@ -454,7 +454,7 @@ private struct ActionEditor: View {
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(isNew ? "New Action" : "Edit Action")
                 .font(.title2.weight(.semibold))
 
@@ -475,29 +475,42 @@ private struct ActionEditor: View {
                         Text(scope.title).tag(scope)
                     }
                 }
-
-                if action.kind == .shell {
-                    TextField("Command", text: $action.command, axis: .vertical)
-                        .lineLimit(3...6)
-                        .font(.body.monospaced())
-                    Text("Runs in the selected folder. BUNON_TARGET_DIR, BUNON_FIRST_PATH and BUNON_SELECTED_PATHS (newline separated) are available.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if action.kind == .application {
-                    TextField("Application name or path", text: $action.command)
-                    Text("For example: Visual Studio Code, or /Applications/Utilities/Terminal.app")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    TextField("URL", text: $action.command)
-                    Text("Use {path} for the first selected item and {dir} for the containing folder.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
                 Toggle("Enabled", isOn: $action.isEnabled)
             }
             .formStyle(.grouped)
+            .frame(height: 236)
+
+            switch action.kind {
+            case .shell:
+                Text("Command")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $action.command)
+                    .font(.body.monospaced())
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    )
+                    .frame(height: 92)
+                Text("Runs in the selected folder. BUNON_TARGET_DIR, BUNON_FIRST_PATH and BUNON_SELECTED_PATHS (newline separated) are available.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .application:
+                TextField("Application name or path", text: $action.command)
+                Text("For example: Visual Studio Code, or /Applications/Utilities/Terminal.app")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .url:
+                TextField("URL", text: $action.command)
+                Text("Use {path} for the first selected item and {dir} for the containing folder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
 
             HStack {
                 Spacer()
@@ -509,7 +522,7 @@ private struct ActionEditor: View {
             }
         }
         .padding(20)
-        .frame(width: 520)
+        .frame(width: 560, height: 500)
     }
 }
 
