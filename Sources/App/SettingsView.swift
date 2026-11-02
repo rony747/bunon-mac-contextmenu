@@ -531,9 +531,11 @@ private struct ActionEditor: View {
 private struct AboutSettingsView: View {
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "cursorarrow.click.2")
-                .font(.system(size: 54, weight: .regular))
-                .foregroundStyle(.tint)
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 88, height: 88)
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
             Text("Bunon Context")
                 .font(.largeTitle.weight(.semibold))
             Text("Image and video conversion, new documents and terminal shortcuts — right from the Finder.")

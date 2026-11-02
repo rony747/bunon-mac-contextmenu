@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Draw the Bunon Context app icon and build an .icns."""
-import math
+"""Draw the Bunon Context app icon and build an .icns.
+
+Modern macOS (26+) renders legacy icns artwork inside its own rounded tile, so the
+artwork is drawn full-bleed with a corner radius that matches the system tile
+instead of an inset squircle with baked-in shadow.
+"""
 import os
 import shutil
 import subprocess
-import sys
 
 from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 1024
+RADIUS = 230  # ~22.5%, matches the macOS 26 icon tile
 OUT = os.path.join(os.path.dirname(__file__), "..", "Sources", "Resources")
 
 
@@ -27,13 +31,6 @@ def gradient(size, top, bottom):
     return img
 
 
-def rounded_mask(size, inset, radius):
-    mask = Image.new("L", (size, size), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.rounded_rectangle((inset, inset, size - inset, size - inset), radius=radius, fill=255)
-    return mask
-
-
 def pointer_polygon(x, y, scale):
     # Classic arrow cursor, drawn in a 62x104 design box.
     points = [
@@ -43,40 +40,36 @@ def pointer_polygon(x, y, scale):
 
 
 def main():
-    top = (124, 108, 255)
-    bottom = (67, 56, 202)
-    canvas = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    top = (125, 108, 255)
+    bottom = (66, 55, 202)
+    canvas = gradient(SIZE, top, bottom).convert("RGBA")
 
-    # Soft shadow under the tile.
-    shadow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    shadow_draw = ImageDraw.Draw(shadow)
-    shadow_draw.rounded_rectangle((70, 80, SIZE - 70, SIZE - 60), radius=215, fill=(20, 14, 60, 110))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(26))
-    canvas.alpha_composite(shadow)
-
-    gradient_img = gradient(SIZE, top, bottom).convert("RGBA")
-    mask = rounded_mask(SIZE, 62, Math_radius := 210)
-    canvas.paste(gradient_img, (0, 0), mask)
-
-    draw = ImageDraw.Draw(canvas)
-    # Menubar bars.
+    # Glyph layer, drawn at the old coordinates then scaled up about the centre.
+    glyph = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(glyph)
     bars = [(232, 318, 470, 62), (232, 412, 392, 62), (232, 506, 300, 62)]
     for x, y, w, h in bars:
-        draw.rounded_rectangle((x, y, x + w, y + h), radius=h // 2, fill=(255, 255, 255, 236))
+        draw.rounded_rectangle((x, y, x + w, y + h), radius=h // 2, fill=(255, 255, 255, 240))
 
-    # Pointer with a soft shadow.
     points = pointer_polygon(596, 470, 3.55)
-    pointer_shadow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    ImageDraw.Draw(pointer_shadow).polygon([(x + 8, y + 14) for x, y in points], fill=(25, 15, 70, 120))
-    pointer_shadow = pointer_shadow.filter(ImageFilter.GaussianBlur(14))
-    canvas.alpha_composite(pointer_shadow)
-    ImageDraw.Draw(canvas).polygon(points, fill=(255, 255, 255, 255))
+    ImageDraw.Draw(glyph).polygon(points, fill=(255, 255, 255, 255))
+
+    glyph_scale = 1.13
+    big = int(SIZE * glyph_scale)
+    glyph = glyph.resize((big, big), Image.LANCZOS)
+    ox = (SIZE - big) // 2
+    oy = ox - 14
+    canvas.alpha_composite(glyph, (ox, oy))
+
+    # Corner radius applied last so the gradient stays edge-to-edge.
+    mask = Image.new("L", (SIZE, SIZE), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SIZE, SIZE), radius=RADIUS, fill=255)
+    canvas.putalpha(mask)
 
     iconset = os.path.join(OUT, "AppIcon.iconset")
     shutil.rmtree(iconset, ignore_errors=True)
     os.makedirs(iconset, exist_ok=True)
-    sizes = [16, 32, 64, 128, 256, 512, 1024]
-    for s in sizes:
+    for s in [16, 32, 64, 128, 256, 512, 1024]:
         resized = canvas.resize((s, s), Image.LANCZOS)
         if s <= 512:
             resized.save(os.path.join(iconset, f"icon_{s}x{s}.png"))
