@@ -65,7 +65,7 @@ final class MenuBuilder {
         let menu = NSMenu(title: config.menuTitle)
 
         let rootItem = NSMenuItem(title: config.menuTitle, action: nil, keyEquivalent: "")
-        rootItem.image = input.appIcon ?? NSImage(systemSymbolName: "cursorarrow.click.2", accessibilityDescription: nil)
+        rootItem.image = input.appIcon ?? symbol("cursorarrow.click.2")
         let rootMenu = NSMenu(title: config.menuTitle)
         rootItem.submenu = rootMenu
         menu.addItem(rootItem)
@@ -365,7 +365,18 @@ final class MenuBuilder {
     }
 
     private func symbol(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
+        // Finder archives the menu before drawing it, which drops the template
+        // flag: untinted symbols then appear black on a dark menu. Pinning the
+        // brand tint keeps them legible in either appearance.
+        let tint = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+            ? NSColor(white: 0.93, alpha: 1)
+            : NSColor(white: 0.16, alpha: 1)
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
+        let image = base.withSymbolConfiguration(config) ?? base
+        image.isTemplate = false
+        return image
     }
 
     private func imageQualityLabel(_ value: Int) -> String {

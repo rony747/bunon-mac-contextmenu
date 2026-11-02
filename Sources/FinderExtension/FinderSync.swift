@@ -8,8 +8,17 @@ final class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
-        Log.info("FinderSync extension initialised")
+        applySystemAppearance()
+        Log.info("FinderSync extension initialised (appearance=\(NSApp.effectiveAppearance.name.rawValue))")
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
+    }
+
+    /// Finder menus are drawn from this process, so template symbol images are
+    /// tinted with this app's appearance. Keep it in sync with the system theme,
+    /// otherwise the icons render black inside a dark menu.
+    private func applySystemAppearance() {
+        let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     }
 
     override var toolbarItemName: String { "Bunon Context" }
@@ -24,6 +33,7 @@ final class FinderSync: FIFinderSync {
         guard menuKind == .contextualMenuForItems || menuKind == .contextualMenuForContainer else {
             return nil
         }
+        applySystemAppearance()
 
         let controller = FIFinderSyncController.default()
         let selection = controller.selectedItemURLs() ?? []

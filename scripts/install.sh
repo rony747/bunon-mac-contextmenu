@@ -10,7 +10,10 @@ APPEX="$BUILT/Contents/PlugIns/BunonFinderSync.appex"
 [ -d "$BUILT" ] || { echo "missing build: $BUILT" >&2; exit 1; }
 
 pkill -x BunonContext 2>/dev/null || true
-sleep 0.3
+# Finder keeps one process per window; stale instances keep serving the old menu
+# (and duplicate the root item), so restart all of them.
+pkill -f BunonFinderSync.appex 2>/dev/null || true
+sleep 0.5
 
 codesign --force --sign - --entitlements Sources/FinderExtension/FinderExtension.entitlements "$APPEX"
 codesign --force --sign - "$BUILT"
