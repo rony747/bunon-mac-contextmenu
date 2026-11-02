@@ -6,6 +6,8 @@ documents, and opening folders in a terminal — inspired by
 
 ![Bunon Context icon](Sources/Resources/AppIcon-1024.png)
 
+![The Convert → Image menu in Finder](Docs/menu.jpg)
+
 ## What it does
 
 Right-click any file, several files, or a folder in Finder and choose **Bunon Context**:
