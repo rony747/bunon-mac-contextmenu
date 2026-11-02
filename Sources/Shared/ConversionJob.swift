@@ -1,0 +1,211 @@
+import AppKit
+import Foundation
+import UserNotifications
+
+struct ConversionJob: Codable {
+    enum Kind: String, Codable {
+        case image
+        case video
+    }
+
+    var id: String = UUID().uuidString
+    var kind: Kind
+    var files: [String]
+    var image: ImageOptions?
+    var video: VideoOptions?
+    var outputMode: OutputMode = .sameFolder
+    var subfolderName: String = "Converted"
+    var customOutputPath: String = ""
+    var revealWhenDone: Bool = true
+    var notifyWhenDone: Bool = true
+    var createdAt: Date = Date()
+}
+
+struct JobReport {
+    var outputs: [URL] = []
+    var failures: [(file: String, message: String)] = []
+
+    var succeeded: Int { outputs.count }
+    var failed: Int { failures.count }
+    var isFullSuccess: Bool { failures.isEmpty && !outputs.isEmpty }
+}
+
+enum ConversionJobRunner {
+    @discardableResult
+    static func run(job: ConversionJob) -> JobReport {
+        var report = JobReport()
+        Log.info("Job \(job.id) started: \(job.kind.rawValue), \(job.files.count) file(s)")
+
+        for path in job.files {
+            let source = URL(fileURLWithPath: path)
+            do {
+                let destination = try destinationURL(for: source, job: job)
+                switch job.kind {
+                case .image:
+                    guard let options = job.image,
+                          let format = ImageFormat(rawValue: options.format) else {
+                        throw ConversionError.unsupportedFormat("image format")
+                    }
+                    try ImageConverter.convert(source: source, to: destination, format: format, options: options)
+                case .video:
+                    guard let options = job.video,
+                          let format = VideoFormat(rawValue: options.format) else {
+                        throw ConversionError.unsupportedFormat("video format")
+                    }
+                    try VideoConverter.convert(source: source, to: destination, format: format, options: options)
+                }
+                report.outputs.append(destination)
+                Log.info("Converted \(source.lastPathComponent) -> \(destination.path)")
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                report.failures.append((source.lastPathComponent, message))
+                Log.error("Failed to convert \(source.path): \(message)")
+            }
+        }
+
+        if job.notifyWhenDone {
+            Notifier.report(job: job, report: report)
+        }
+        if job.revealWhenDone, !report.outputs.isEmpty {
+            NSWorkspace.shared.activateFileViewerSelecting(report.outputs)
+        }
+        Log.info("Job \(job.id) finished: \(report.succeeded) succeeded, \(report.failed) failed")
+        return report
+    }
+
+    static func destinationURL(for source: URL, job: ConversionJob) throws -> URL {
+        let directory: URL
+        switch job.outputMode {
+        case .sameFolder:
+            directory = source.deletingLastPathComponent()
+        case .subfolder:
+            directory = source.deletingLastPathComponent()
+                .appendingPathComponent(job.subfolderName.isEmpty ? "Converted" : job.subfolderName, isDirectory: true)
+        case .custom:
+            directory = URL(fileURLWithPath: job.customOutputPath, isDirectory: true)
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let fileExtension: String
+        switch job.kind {
+        case .image:
+            let format = ImageFormat(rawValue: job.image?.format ?? "") ?? .jpeg
+            fileExtension = format.fileExtension
+        case .video:
+            let format = VideoFormat(rawValue: job.video?.format ?? "") ?? .mp4
+            fileExtension = format.fileExtension
+        }
+
+        var base = source.deletingPathExtension().lastPathComponent
+        var candidate = directory.appendingPathComponent("\(base).\(fileExtension)")
+        if candidate.standardizedFileURL == source.standardizedFileURL {
+            base += " converted"
+            candidate = directory.appendingPathComponent("\(base).\(fileExtension)")
+        }
+        var index = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(base) \(index).\(fileExtension)")
+            index += 1
+        }
+        return candidate
+    }
+}
+
+enum JobLauncher {
+    /// Hands the job to a short lived copy of the app binary so the conversion
+    /// keeps running even if Finder unloads the extension.
+    static func launch(_ job: ConversionJob) {
+        AppPaths.ensureDirectories()
+        let jobURL = AppPaths.jobsDirectory.appendingPathComponent("\(job.id).json")
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(job).write(to: jobURL, options: .atomic)
+        } catch {
+            Log.error("Could not write job file: \(error)")
+            ConversionJobRunner.run(job: job)
+            return
+        }
+
+        guard let executable = AppPaths.hostExecutableURL else {
+            Log.error("Host executable not found; running job inside the extension process.")
+            ConversionJobRunner.run(job: job)
+            return
+        }
+
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["--run-job", jobURL.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            Log.info("Spawned conversion process \(process.processIdentifier) for job \(job.id)")
+        } catch {
+            Log.error("Could not spawn conversion process: \(error)")
+            ConversionJobRunner.run(job: job)
+        }
+    }
+}
+
+enum Notifier {
+    private static var didRequestAuthorization = false
+
+    static func requestAuthorizationIfNeeded() {
+        guard !didRequestAuthorization else { return }
+        didRequestAuthorization = true
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error {
+                Log.error("Notification authorization failed: \(error)")
+            } else {
+                Log.info("Notification authorization granted: \(granted)")
+            }
+        }
+    }
+
+    static func report(job: ConversionJob, report: JobReport) {
+        let title: String
+        let body: String
+
+        if report.isFullSuccess {
+            let formatName: String
+            switch job.kind {
+            case .image:
+                formatName = (ImageFormat(rawValue: job.image?.format ?? "") ?? .jpeg).displayName
+            case .video:
+                formatName = (VideoFormat(rawValue: job.video?.format ?? "") ?? .mp4).displayName
+            }
+            title = report.succeeded == 1 ? "Converted to \(formatName)" : "Converted \(report.succeeded) files to \(formatName)"
+            body = report.outputs.count == 1
+                ? report.outputs[0].lastPathComponent
+                : "Saved next to the originals."
+        } else if report.failed == 0 {
+            return
+        } else if report.succeeded > 0 {
+            title = "Converted \(report.succeeded) of \(report.succeeded + report.failed) files"
+            body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "Some files could not be converted."
+        } else {
+            title = "Conversion failed"
+            body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "The conversion could not be completed."
+        }
+
+        post(title: title, body: body)
+    }
+
+    static func post(title: String, body: String, sound: Bool = false) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        if sound { content.sound = .default }
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        let semaphore = DispatchSemaphore(value: 0)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { Log.error("Could not deliver notification: \(error)") }
+            semaphore.signal()
+        }
+        _ = semaphore.wait(timeout: .now() + 2)
+    }
+}
