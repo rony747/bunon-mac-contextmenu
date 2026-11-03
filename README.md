@@ -73,14 +73,15 @@ The settings window has five tabs:
 
 - **General** — which sections appear in the Finder menu, what happens after a conversion
   (reveal, notification, sound), where converted files are saved (next to the original, a
-  `Converted` subfolder, or a fixed folder), and the Finder extension status.
+  `Converted` subfolder, or a fixed folder), and the Finder extension status. The sound
+  preference works independently of notifications.
 - **Convert** — image format/quality/scale/rotation/maximum size/power-of-two clamping, video
   format/CRF/resolution/encoder speed/audio, GIF frame rate, and the ffmpeg path.
 - **Menu** — menu title, whether quality and scale submenus appear, which new-file types are
   offered, and which terminals are listed with a default.
 - **Actions** — custom context-menu entries. Each action has a title, an SF Symbol, a scope
-  (any selection, files only, folders only) and one of three kinds: shell command, open an
-  application, or open a URL. Shell commands receive:
+  (any selection, files only, folders only, images only, or videos only) and one of three
+  kinds: shell command, open an application, or open a URL. Shell commands receive:
   - `BUNON_TARGET_DIR` — the folder the action applies to
   - `BUNON_SELECTED_PATHS` — newline-separated selection
   - `BUNON_FIRST_PATH` — the first selected path
