@@ -90,7 +90,13 @@ enum VideoConverter {
         format: VideoFormat,
         options: VideoOptions
     ) throws -> [String] {
-        var arguments = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", source.path]
+        var arguments = ["-hide_banner", "-nostdin", "-progress", "pipe:1", "-loglevel", "error", "-y", "-i", source.path]
+
+        // Config files can hold values the UI would never produce; keep ffmpeg
+        // inside its supported range instead of failing the whole conversion.
+        let quality = min(max(options.quality, 0), 51)
+        let speed = MenuChoices.encodingSpeeds.contains { $0.value == options.speed } ? options.speed : "medium"
+        let audioBitrate = min(max(options.audioBitrate, 8), 512)
 
         let videoFilter = makeVideoFilter(format: format, options: options)
         if !videoFilter.isEmpty {
@@ -101,8 +107,8 @@ enum VideoConverter {
         case .mp4, .mov, .mkv:
             arguments += [
                 "-c:v", "libx264",
-                "-preset", options.speed,
-                "-crf", String(options.quality),
+                "-preset", speed,
+                "-crf", String(quality),
                 "-pix_fmt", "yuv420p"
             ]
             if format != .mkv {
@@ -111,8 +117,8 @@ enum VideoConverter {
         case .hevc:
             arguments += [
                 "-c:v", "libx265",
-                "-preset", options.speed,
-                "-crf", String(options.quality),
+                "-preset", speed,
+                "-crf", String(quality),
                 "-pix_fmt", "yuv420p",
                 "-tag:v", "hvc1",
                 "-movflags", "+faststart"
@@ -120,7 +126,7 @@ enum VideoConverter {
         case .webm:
             arguments += [
                 "-c:v", "libvpx-vp9",
-                "-crf", String(options.quality),
+                "-crf", String(quality),
                 "-b:v", "0",
                 "-row-mt", "1",
                 "-deadline", "good",
@@ -135,9 +141,9 @@ enum VideoConverter {
         } else if options.keepAudio {
             switch format {
             case .webm:
-                arguments += ["-c:a", "libopus", "-b:a", "\(options.audioBitrate)k"]
+                arguments += ["-c:a", "libopus", "-b:a", "\(audioBitrate)k"]
             default:
-                arguments += ["-c:a", "aac", "-b:a", "\(options.audioBitrate)k"]
+                arguments += ["-c:a", "aac", "-b:a", "\(audioBitrate)k"]
             }
         } else {
             arguments += ["-an"]
@@ -164,7 +170,7 @@ enum VideoConverter {
             filters.append("transpose=2")
         }
 
-        let scale = options.scale
+        let scale = min(max(options.scale, 0.01), 10.0)
         if abs(scale - 1.0) > 0.001 {
             if format == .gif {
                 filters.append("scale=trunc(iw*\(scale)):-2:flags=lanczos")
@@ -174,7 +180,7 @@ enum VideoConverter {
         }
 
         if format == .gif {
-            filters.append("fps=\(max(1, options.gifFPS))")
+            filters.append("fps=\(min(max(1, options.gifFPS), 60))")
             let chain = filters.isEmpty ? "" : filters.joined(separator: ",") + ","
             return chain + "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5"
         }

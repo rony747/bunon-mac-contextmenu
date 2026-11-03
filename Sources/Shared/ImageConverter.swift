@@ -38,12 +38,12 @@ enum ImageConverter {
         }
 
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let image = loadImage(from: imageSource) else {
+              let image = loadImage(from: imageSource, url: source) else {
             // SVG and a few exotic formats are not readable by ImageIO.
             if let rasterized = rasterizeWithSips(source: source) {
                 defer { try? FileManager.default.removeItem(at: rasterized) }
                 guard let fallbackSource = CGImageSourceCreateWithURL(rasterized as CFURL, nil),
-                      let fallbackImage = loadImage(from: fallbackSource) else {
+                      let fallbackImage = loadImage(from: fallbackSource, url: rasterized) else {
                     throw ConversionError.unreadableImage(source.lastPathComponent)
                 }
                 try write(image: fallbackImage, destination: destination, format: format, options: options)
@@ -57,11 +57,22 @@ enum ImageConverter {
 
     // MARK: - Decoding and geometry
 
-    private static func loadImage(from source: CGImageSource) -> CGImage? {
+    private static func loadImage(from source: CGImageSource, url: URL) -> CGImage? {
         guard CGImageSourceGetCount(source) > 0 else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
-        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        var width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        var height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+
+        // Vector sources (PDF) report no pixel size. Without a size hint
+        // ImageIO returns a 1x1 thumbnail, so rasterize at 200 dpi instead.
+        if width <= 1 || height <= 1, let document = CGPDFDocument(url as CFURL),
+           let page = document.page(at: 1) {
+            let box = page.getBoxRect(.mediaBox)
+            let dpi = 200.0 / 72.0
+            width = min(Int((box.width * dpi).rounded()), 12000)
+            height = min(Int((box.height * dpi).rounded()), 12000)
+        }
+
         let maxPixelSize = max(width, height, 1)
 
         let thumbnailOptions: [CFString: Any] = [
@@ -258,7 +269,7 @@ enum ImageConverter {
 
         let intermediate = temporaryDirectory.appendingPathComponent("source.png")
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let image = loadImage(from: imageSource) else {
+              let image = loadImage(from: imageSource, url: source) else {
             throw ConversionError.unreadableImage(source.lastPathComponent)
         }
         try write(image: image, destination: intermediate, format: .png, options: options)

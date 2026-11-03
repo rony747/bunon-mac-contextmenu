@@ -18,7 +18,55 @@ struct ConversionJob: Codable {
     var customOutputPath: String = ""
     var revealWhenDone: Bool = true
     var notifyWhenDone: Bool = true
+    /// Optional so jobs queued by an older build still decode.
+    var playSound: Bool? = nil
     var createdAt: Date = Date()
+
+    init(
+        id: String = UUID().uuidString,
+        kind: Kind,
+        files: [String],
+        image: ImageOptions? = nil,
+        video: VideoOptions? = nil,
+        outputMode: OutputMode = .sameFolder,
+        subfolderName: String = "Converted",
+        customOutputPath: String = "",
+        revealWhenDone: Bool = true,
+        notifyWhenDone: Bool = true,
+        playSound: Bool? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.files = files
+        self.image = image
+        self.video = video
+        self.outputMode = outputMode
+        self.subfolderName = subfolderName
+        self.customOutputPath = customOutputPath
+        self.revealWhenDone = revealWhenDone
+        self.notifyWhenDone = notifyWhenDone
+        self.playSound = playSound
+        self.createdAt = createdAt
+    }
+
+    /// Queued jobs are written by whichever build spawned them, so keep
+    /// decoding tolerant of missing optional bookkeeping fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        kind = try c.decode(Kind.self, forKey: .kind)
+        files = try c.decode([String].self, forKey: .files)
+        image = try? c.decodeIfPresent(ImageOptions.self, forKey: .image)
+        video = try? c.decodeIfPresent(VideoOptions.self, forKey: .video)
+        if let v = try? c.decode(OutputMode.self, forKey: .outputMode) { outputMode = v }
+        if let v = try? c.decode(String.self, forKey: .subfolderName) { subfolderName = v }
+        if let v = try? c.decode(String.self, forKey: .customOutputPath) { customOutputPath = v }
+        if let v = try? c.decode(Bool.self, forKey: .revealWhenDone) { revealWhenDone = v }
+        if let v = try? c.decode(Bool.self, forKey: .notifyWhenDone) { notifyWhenDone = v }
+        if let v = try? c.decode(Bool.self, forKey: .playSound) { playSound = v }
+        if let v = try? c.decode(Date.self, forKey: .createdAt) { createdAt = v }
+    }
 }
 
 struct JobReport {
@@ -79,13 +127,26 @@ enum ConversionJobRunner {
         case .sameFolder:
             directory = source.deletingLastPathComponent()
         case .subfolder:
+            let name = job.subfolderName.trimmingCharacters(in: .whitespacesAndNewlines)
             directory = source.deletingLastPathComponent()
-                .appendingPathComponent(job.subfolderName.isEmpty ? "Converted" : job.subfolderName, isDirectory: true)
+                .appendingPathComponent(name.isEmpty ? "Converted" : name, isDirectory: true)
         case .custom:
-            directory = URL(fileURLWithPath: job.customOutputPath, isDirectory: true)
+            let path = (job.customOutputPath as NSString).expandingTildeInPath
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // An empty setting would otherwise resolve to the current
+            // directory; fall back to the source folder instead.
+            directory = path.isEmpty
+                ? source.deletingLastPathComponent()
+                : URL(fileURLWithPath: path, isDirectory: true)
         }
 
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw ConversionError.writeFailed(
+                "Could not create \(directory.path). Choose another output folder in Bunon Context Settings."
+            )
+        }
 
         let fileExtension: String
         switch job.kind {
@@ -168,6 +229,7 @@ enum Notifier {
     static func report(job: ConversionJob, report: JobReport) {
         let title: String
         let body: String
+        let sound = job.playSound == true
 
         if report.isFullSuccess {
             let formatName: String
@@ -191,7 +253,7 @@ enum Notifier {
             body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "The conversion could not be completed."
         }
 
-        post(title: title, body: body)
+        post(title: title, body: body, sound: sound)
     }
 
     static func post(title: String, body: String, sound: Bool = false) {

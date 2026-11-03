@@ -2,14 +2,31 @@ import Foundation
 
 enum FFmpegLocator {
     private static var cached: URL?
+    /// The custom path the cache was built for; changing it invalidates the cache.
+    private static var cachedExplicitPath: String?
 
     static func locate(config: AppConfig = ConfigStore.shared.load()) -> URL? {
+        let explicit = config.ffmpegPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cachedExplicitPath != explicit {
+            cachedExplicitPath = explicit
+            cached = nil
+        }
+
+        if !explicit.isEmpty {
+            let expanded = (explicit as NSString).expandingTildeInPath
+            if FileManager.default.isExecutableFile(atPath: expanded) {
+                let url = URL(fileURLWithPath: expanded)
+                cached = url
+                return url
+            }
+        }
+
         if let cached, FileManager.default.isExecutableFile(atPath: cached.path) {
             return cached
         }
 
         var candidates: [String] = []
-        if !config.ffmpegPath.isEmpty { candidates.append(config.ffmpegPath) }
+        if !explicit.isEmpty { candidates.append((explicit as NSString).expandingTildeInPath) }
         if let bundled = AppPaths.bundledToolsDirectory {
             candidates.append(bundled.appendingPathComponent("ffmpeg").path)
         }

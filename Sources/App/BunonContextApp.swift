@@ -94,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSettings() {
+        // A terminal installed while the app is running should appear in the menu.
+        refreshTerminalCatalog()
         NSApp.activate(ignoringOtherApps: true)
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)

@@ -25,6 +25,20 @@ struct ImageOptions: Codable, Equatable {
     var rotation: Int = 0
     var maximumSize: Int = 0
     var clampPowerOfTwo: Bool = false
+
+    init() {}
+
+    /// Hand-edited config files often contain only the keys the user cares
+    /// about; merge them over the defaults instead of resetting the section.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let v = try? c.decode(String.self, forKey: .format) { format = v }
+        if let v = try? c.decode(Int.self, forKey: .quality) { quality = v }
+        if let v = try? c.decode(Double.self, forKey: .scale) { scale = v }
+        if let v = try? c.decode(Int.self, forKey: .rotation) { rotation = v }
+        if let v = try? c.decode(Int.self, forKey: .maximumSize) { maximumSize = v }
+        if let v = try? c.decode(Bool.self, forKey: .clampPowerOfTwo) { clampPowerOfTwo = v }
+    }
 }
 
 struct VideoOptions: Codable, Equatable {
@@ -36,6 +50,20 @@ struct VideoOptions: Codable, Equatable {
     var audioBitrate: Int = 160
     var keepAudio: Bool = true
     var gifFPS: Int = 15
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let v = try? c.decode(String.self, forKey: .format) { format = v }
+        if let v = try? c.decode(Int.self, forKey: .quality) { quality = v }
+        if let v = try? c.decode(Double.self, forKey: .scale) { scale = v }
+        if let v = try? c.decode(Int.self, forKey: .rotation) { rotation = v }
+        if let v = try? c.decode(String.self, forKey: .speed) { speed = v }
+        if let v = try? c.decode(Int.self, forKey: .audioBitrate) { audioBitrate = v }
+        if let v = try? c.decode(Bool.self, forKey: .keepAudio) { keepAudio = v }
+        if let v = try? c.decode(Int.self, forKey: .gifFPS) { gifFPS = v }
+    }
 }
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {

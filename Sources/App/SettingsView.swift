@@ -516,13 +516,25 @@ private struct ActionEditor: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { onCancel() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { onSave(action) }
+                Button("Save") { onSave(normalized) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(action.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!canSave)
             }
         }
         .padding(20)
         .frame(width: 560, height: 500)
+    }
+
+    private var canSave: Bool {
+        !action.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !action.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var normalized: CustomAction {
+        var copy = action
+        copy.title = copy.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.command = copy.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        return copy
     }
 }
 

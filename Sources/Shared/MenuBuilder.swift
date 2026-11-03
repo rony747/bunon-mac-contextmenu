@@ -62,13 +62,8 @@ final class MenuBuilder {
 
     func build() -> MenuBuildResult {
         let config = input.config
-        let menu = NSMenu(title: config.menuTitle)
-
-        let rootItem = NSMenuItem(title: config.menuTitle, action: nil, keyEquivalent: "")
-        rootItem.image = input.appIcon ?? symbol("cursorarrow.click.2")
-        let rootMenu = NSMenu(title: config.menuTitle)
-        rootItem.submenu = rootMenu
-        menu.addItem(rootItem)
+        let title = displayTitle(config.menuTitle)
+        let rootMenu = NSMenu(title: title)
 
         if config.showNewMenu, let directory = newFileDirectory(),
            let newItem = newFileItem(directory: directory) {
@@ -91,7 +86,22 @@ final class MenuBuilder {
             rootMenu.addItem(makeItem(title: "Bunon Context Settings…", symbol: "gearshape", action: .openSettings))
         }
 
+        // An empty top level entry would show a dead menu in Finder.
+        let menu = NSMenu(title: title)
+        if !rootMenu.items.isEmpty {
+            let rootItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            rootItem.image = input.appIcon ?? symbol("cursorarrow.click.2")
+            rootItem.submenu = rootMenu
+            menu.addItem(rootItem)
+        }
+
         return MenuBuildResult(menu: menu, actions: actions)
+    }
+
+    /// Finder cannot render a nameless root item.
+    private func displayTitle(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Bunon Context" : trimmed
     }
 
     // MARK: - New
@@ -181,10 +191,21 @@ final class MenuBuilder {
             )
             qualityItem.image = symbol("slider.horizontal.3")
             let qualityMenu = NSMenu(title: "Quality")
+            let currentQuality = input.config.image.quality
+            var matched = false
             for choice in MenuChoices.imageQualities {
                 let choiceItem = makeItem(title: choice.title, action: .setImageQuality(choice.value))
-                if choice.value == input.config.image.quality { choiceItem.state = .on }
+                if choice.value == currentQuality {
+                    choiceItem.state = .on
+                    matched = true
+                }
                 qualityMenu.addItem(choiceItem)
+            }
+            if !matched {
+                qualityMenu.addItem(.separator())
+                let customItem = makeItem(title: "Custom (\(currentQuality))", action: .setImageQuality(currentQuality))
+                customItem.state = .on
+                qualityMenu.addItem(customItem)
             }
             qualityItem.submenu = qualityMenu
             submenu.addItem(qualityItem)
@@ -246,10 +267,21 @@ final class MenuBuilder {
             )
             qualityItem.image = symbol("slider.horizontal.3")
             let qualityMenu = NSMenu(title: "Quality")
+            let currentQuality = input.config.video.quality
+            var matched = false
             for choice in MenuChoices.videoQualities {
                 let choiceItem = makeItem(title: choice.title, action: .setVideoQuality(choice.value))
-                if choice.value == input.config.video.quality { choiceItem.state = .on }
+                if choice.value == currentQuality {
+                    choiceItem.state = .on
+                    matched = true
+                }
                 qualityMenu.addItem(choiceItem)
+            }
+            if !matched {
+                qualityMenu.addItem(.separator())
+                let customItem = makeItem(title: "Custom (CRF \(currentQuality))", action: .setVideoQuality(currentQuality))
+                customItem.state = .on
+                qualityMenu.addItem(customItem)
             }
             qualityItem.submenu = qualityMenu
             submenu.addItem(qualityItem)
@@ -380,10 +412,10 @@ final class MenuBuilder {
     }
 
     private func imageQualityLabel(_ value: Int) -> String {
-        MenuChoices.imageQualities.first { $0.value == value }?.title ?? "\(value)"
+        MenuChoices.imageQualities.first { $0.value == value }?.title ?? "Custom (\(value))"
     }
 
     private func videoQualityLabel(_ value: Int) -> String {
-        MenuChoices.videoQualities.first { $0.value == value }?.title ?? "CRF \(value)"
+        MenuChoices.videoQualities.first { $0.value == value }?.title ?? "Custom (CRF \(value))"
     }
 }

@@ -15,6 +15,10 @@ enum ActionDispatcher {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } catch {
                 Log.error("Could not create \(type.rawValue) file: \(error)")
+                Notifier.post(
+                    title: "Could not create \(type.displayName)",
+                    body: error.localizedDescription
+                )
             }
 
         case .convertImages(let format):
@@ -100,7 +104,8 @@ enum ActionDispatcher {
             subfolderName: config.outputSubfolderName,
             customOutputPath: config.customOutputPath,
             revealWhenDone: config.revealAfterConversion,
-            notifyWhenDone: config.notificationsEnabled
+            notifyWhenDone: config.notificationsEnabled,
+            playSound: config.playSoundAfterConversion
         )
         JobLauncher.launch(job)
     }
@@ -152,27 +157,30 @@ enum CustomActionRunner {
 
         switch action.kind {
         case .shell:
-            runShell(action.command, selection: selection, directory: directory)
+            runShell(action.command, title: action.title, selection: selection, directory: directory)
         case .application:
             var arguments = ["-a", action.command]
             arguments.append(contentsOf: selection.map { $0.path })
-            run("/usr/bin/open", arguments, workingDirectory: directory, selection: selection)
+            run("/usr/bin/open", arguments, workingDirectory: directory, selection: selection, title: action.title)
         case .url:
             let first = selection.first?.path ?? directory.path
             let expanded = action.command
                 .replacingOccurrences(of: "{path}", with: encode(first))
                 .replacingOccurrences(of: "{dir}", with: encode(directory.path))
-            if let url = URL(string: expanded) {
-                NSWorkspace.shared.open(url)
+            guard let url = URL(string: expanded) else {
+                Log.error("Custom action \(action.title) has an invalid URL: \(expanded)")
+                Notifier.post(title: "Action failed", body: "\(action.title) has an invalid URL.")
+                return
             }
+            NSWorkspace.shared.open(url)
         }
     }
 
-    private static func runShell(_ command: String, selection: [URL], directory: URL) {
-        run("/bin/zsh", ["-lc", command], workingDirectory: directory, selection: selection)
+    private static func runShell(_ command: String, title: String, selection: [URL], directory: URL) {
+        run("/bin/zsh", ["-lc", command], workingDirectory: directory, selection: selection, title: title)
     }
 
-    private static func run(_ executable: String, _ arguments: [String], workingDirectory: URL, selection: [URL]) {
+    private static func run(_ executable: String, _ arguments: [String], workingDirectory: URL, selection: [URL], title: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -186,14 +194,29 @@ enum CustomActionRunner {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
 
+        process.terminationHandler = { finished in
+            guard finished.terminationStatus != 0 else { return }
+            Log.error("Custom action \(title) exited with status \(finished.terminationStatus)")
+            Notifier.post(
+                title: "Action failed",
+                body: "\(title) exited with status \(finished.terminationStatus)."
+            )
+        }
+
         do {
             try process.run()
         } catch {
             Log.error("Custom action failed to launch: \(error)")
+            Notifier.post(title: "Action failed", body: "\(title) could not be started: \(error.localizedDescription)")
         }
     }
 
     private static func encode(_ value: String) -> String {
-        value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
+        let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
+        // .urlPathAllowed leaves query and fragment delimiters intact, which
+        // would truncate a file name that contains them.
+        return encoded
+            .replacingOccurrences(of: "?", with: "%3F")
+            .replacingOccurrences(of: "#", with: "%23")
     }
 }
