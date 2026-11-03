@@ -22,7 +22,9 @@ enum Log {
     }
 
     private static func write(_ level: String, _ message: String) {
-        queue.async {
+        // The conversion runner and other CLI entry points call exit() as soon
+        // as the work is done, which would drop asynchronously queued lines.
+        queue.sync {
             AppPaths.ensureDirectories()
             let line = "[\(formatter.string(from: Date()))] [\(level)] \(message)\n"
             guard let data = line.data(using: .utf8) else { return }

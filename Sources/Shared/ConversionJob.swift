@@ -111,8 +111,8 @@ enum ConversionJobRunner {
             }
         }
 
-        if job.notifyWhenDone {
-            Notifier.report(job: job, report: report)
+        if job.notifyWhenDone || job.playSound == true {
+            Notifier.report(job: job, report: report, notify: job.notifyWhenDone)
         }
         if job.revealWhenDone, !report.outputs.isEmpty {
             NSWorkspace.shared.activateFileViewerSelecting(report.outputs)
@@ -226,7 +226,7 @@ enum Notifier {
         }
     }
 
-    static func report(job: ConversionJob, report: JobReport) {
+    static func report(job: ConversionJob, report: JobReport, notify: Bool) {
         let title: String
         let body: String
         let sound = job.playSound == true
@@ -253,7 +253,32 @@ enum Notifier {
             body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "The conversion could not be completed."
         }
 
-        post(title: title, body: body, sound: sound)
+        if sound {
+            playCompletionSound()
+        }
+        if notify {
+            // The sound is played locally instead so that the preference also
+            // works when banners are turned off or notifications are denied.
+            post(title: title, body: body, sound: false)
+        }
+    }
+
+    /// The sound preference is independent of notifications: turning banners
+    /// off should not silently disable the completion sound as well. The
+    /// short lived conversion process exits immediately, so play the system
+    /// sound through afplay instead of an in-process NSSound.
+    private static func playCompletionSound() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+        process.arguments = ["/System/Library/Sounds/Glass.aiff"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            Log.info("Playing completion sound")
+        } catch {
+            NSSound.beep()
+        }
     }
 
     static func post(title: String, body: String, sound: Bool = false) {
