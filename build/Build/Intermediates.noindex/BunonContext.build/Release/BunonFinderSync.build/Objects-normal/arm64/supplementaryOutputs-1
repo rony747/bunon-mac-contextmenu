@@ -1,0 +1,12 @@
+{
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/ActionDispatcher.swift" : {
+    "abi-baseline-json" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync.abi.json",
+    "const-values" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync-primary.swiftconstvalues",
+    "dependencies" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync-primary.d",
+    "diagnostics" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync-primary.dia",
+    "objc-header" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync-Swift.h",
+    "swiftdoc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync.swiftdoc",
+    "swiftmodule" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync.swiftmodule",
+    "swiftsourceinfo" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/BunonFinderSync.swiftsourceinfo"
+  }
+}

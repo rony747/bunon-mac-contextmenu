@@ -1,0 +1,4 @@
+Target dependency graph (2 targets)
+Target 'BunonContext' in project 'BunonContext'
+➜ Explicit dependency on target 'BunonFinderSync' in project 'BunonContext'
+Target 'BunonFinderSync' in project 'BunonContext' (no dependencies)

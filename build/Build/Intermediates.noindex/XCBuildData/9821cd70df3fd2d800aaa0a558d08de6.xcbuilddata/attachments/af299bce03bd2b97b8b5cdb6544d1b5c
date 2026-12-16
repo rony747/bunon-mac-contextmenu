@@ -1,0 +1,96 @@
+{
+  "" : {
+    "const-values" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary.swiftconstvalues",
+    "dependencies" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary.d",
+    "diagnostics" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary.dia",
+    "emit-module-dependencies" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary-emit-module.dia",
+    "pch" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContext-primary.swiftdeps"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/App/BunonContextApp.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContextApp.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContextApp.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/BunonContextApp.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/App/CLI.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/CLI.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/CLI.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/CLI.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/App/SettingsView.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/SettingsView.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/SettingsView.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/SettingsView.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/ActionDispatcher.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ActionDispatcher.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ActionDispatcher.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ActionDispatcher.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/AppPaths.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/AppPaths.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/AppPaths.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/AppPaths.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/Capabilities.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Capabilities.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Capabilities.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Capabilities.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/Config.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Config.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Config.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Config.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/ConversionJob.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ConversionJob.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ConversionJob.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ConversionJob.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/FFmpegLocator.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FFmpegLocator.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FFmpegLocator.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FFmpegLocator.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/FileTypes.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FileTypes.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FileTypes.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/FileTypes.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/ImageConverter.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ImageConverter.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ImageConverter.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/ImageConverter.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/Log.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Log.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Log.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/Log.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/MenuBuilder.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/MenuBuilder.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/MenuBuilder.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/MenuBuilder.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/NewFileCreator.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/NewFileCreator.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/NewFileCreator.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/NewFileCreator.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/RequestBroker.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/RequestBroker.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/RequestBroker.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/RequestBroker.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/TerminalApps.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/TerminalApps.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/TerminalApps.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/TerminalApps.o"
+  },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/VideoConverter.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/VideoConverter.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/VideoConverter.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/VideoConverter.o"
+  }
+}
