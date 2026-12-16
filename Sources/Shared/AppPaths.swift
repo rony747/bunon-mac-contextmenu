@@ -58,6 +58,7 @@ enum AppPaths {
     static var configURL: URL { supportDirectory.appendingPathComponent("config.json") }
     static var jobsDirectory: URL { supportDirectory.appendingPathComponent("Jobs", isDirectory: true) }
     static var logsDirectory: URL { supportDirectory.appendingPathComponent("Logs", isDirectory: true) }
+    static var actionsLogsDirectory: URL { logsDirectory.appendingPathComponent("Actions", isDirectory: true) }
     static var logURL: URL { logsDirectory.appendingPathComponent("BunonContext.log") }
 
     static var bundledToolsDirectory: URL? {
@@ -86,7 +87,7 @@ enum AppPaths {
 
     static func ensureDirectories() {
         let fm = FileManager.default
-        for dir in [supportDirectory, jobsDirectory, logsDirectory] {
+        for dir in [supportDirectory, jobsDirectory, logsDirectory, actionsLogsDirectory] {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }

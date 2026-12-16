@@ -5,12 +5,57 @@ import FinderSync
 final class FinderSync: FIFinderSync {
     private var pendingActions: [MenuAction] = []
     private let workQueue = DispatchQueue(label: "com.bunon.context.finder-actions", qos: .userInitiated)
+    private var volumeObservers: [NSObjectProtocol] = []
+    private lazy var menuIcon: NSImage? = {
+        guard let host = AppPaths.hostAppBundleURL else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: host.path)
+        icon.size = NSSize(width: 16, height: 16)
+        return icon
+    }()
 
     override init() {
         super.init()
         applySystemAppearance()
         Log.info("FinderSync extension initialised (appearance=\(NSApp.effectiveAppearance.name.rawValue))")
-        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
+        observeVolumeChanges()
+        updateMonitoredDirectories()
+    }
+
+    deinit {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in volumeObservers {
+            center.removeObserver(observer)
+        }
+    }
+
+    /// Finder Sync monitoring does not cross file-system boundaries, so a
+    /// root-only directory list misses every other mounted volume. Watch all
+    /// visible volumes and follow mounts, renames and unmounts at runtime.
+    private func observeVolumeChanges() {
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didMountNotification,
+            NSWorkspace.didUnmountNotification,
+            NSWorkspace.didRenameVolumeNotification
+        ]
+        for name in names {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.updateMonitoredDirectories()
+            }
+            volumeObservers.append(observer)
+        }
+    }
+
+    private func updateMonitoredDirectories() {
+        var directories: Set<URL> = [URL(fileURLWithPath: "/", isDirectory: true)]
+        if let volumes = FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: nil,
+            options: [.skipHiddenVolumes]
+        ) {
+            directories.formUnion(volumes.map(\.standardizedFileURL))
+        }
+        FIFinderSyncController.default().directoryURLs = directories
+        Log.info("Monitoring \(directories.count) directories: \(directories.map(\.path).sorted().joined(separator: ", "))")
     }
 
     /// Finder menus are drawn from this process, so template symbol images are
@@ -48,9 +93,12 @@ final class FinderSync: FIFinderSync {
             // The sandbox cannot enumerate installed apps; use the list the host
             // last mirrored into the config.
             terminals: TerminalCatalog.descriptors(for: config.installedTerminalBundleIDs),
-            // ffmpeg runs in the host app; the sandboxed extension cannot probe
-            // for it, so never hide the video commands here.
-            ffmpegAvailable: true
+            // ffmpeg runs in the host app and the sandbox cannot probe for it;
+            // the host mirrors what it found into the shared config.
+            ffmpegAvailable: config.ffmpegAvailable,
+            imageFormats: config.supportedImageFormats.compactMap { ImageFormat(rawValue: $0) },
+            videoFormats: config.supportedVideoFormats.compactMap { VideoFormat(rawValue: $0) },
+            appIcon: menuIcon
         )
         let result = MenuBuilder(
             input: input,

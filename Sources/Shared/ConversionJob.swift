@@ -72,20 +72,29 @@ struct ConversionJob: Codable {
 struct JobReport {
     var outputs: [URL] = []
     var failures: [(file: String, message: String)] = []
+    var cancelled = false
 
     var succeeded: Int { outputs.count }
     var failed: Int { failures.count }
-    var isFullSuccess: Bool { failures.isEmpty && !outputs.isEmpty }
+    var isFullSuccess: Bool { failures.isEmpty && !outputs.isEmpty && !cancelled }
 }
 
 enum ConversionJobRunner {
     @discardableResult
     static func run(job: ConversionJob) -> JobReport {
         var report = JobReport()
+        let reporter = JobStatusReporter(job: job)
+        let cancellation = JobCancellation(jobID: job.id)
+        var wasCancelled = false
         Log.info("Job \(job.id) started: \(job.kind.rawValue), \(job.files.count) file(s)")
 
         for path in job.files {
+            if cancellation.isCancellationRequested {
+                wasCancelled = true
+                break
+            }
             let source = URL(fileURLWithPath: path)
+            reporter.beginFile(path)
             do {
                 let destination = try destinationURL(for: source, job: job)
                 switch job.kind {
@@ -100,17 +109,40 @@ enum ConversionJobRunner {
                           let format = VideoFormat(rawValue: options.format) else {
                         throw ConversionError.unsupportedFormat("video format")
                     }
-                    try VideoConverter.convert(source: source, to: destination, format: format, options: options)
+                    try VideoConverter.convert(
+                        source: source,
+                        to: destination,
+                        format: format,
+                        options: options,
+                        progress: { reporter.setProgress($0) },
+                        isCancelled: { cancellation.isCancellationRequested }
+                    )
                 }
                 report.outputs.append(destination)
+                reporter.completeFile(destination)
                 Log.info("Converted \(source.lastPathComponent) -> \(destination.path)")
             } catch {
+                if let conversionError = error as? ConversionError,
+                   case .cancelled = conversionError {
+                    wasCancelled = true
+                    break
+                }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 report.failures.append((source.lastPathComponent, message))
+                reporter.failFile(source.lastPathComponent, message: message)
                 Log.error("Failed to convert \(source.path): \(message)")
             }
         }
 
+        cancellation.finish()
+        if wasCancelled {
+            report.cancelled = true
+            reporter.finish(state: .cancelled)
+            Log.info("Job \(job.id) cancelled: \(report.succeeded) succeeded, \(report.failed) failed")
+            return report
+        }
+
+        reporter.finish(state: report.failures.isEmpty ? .completed : .failed)
         if job.notifyWhenDone || job.playSound == true {
             Notifier.report(job: job, report: report, notify: job.notifyWhenDone)
         }
@@ -200,9 +232,18 @@ enum JobLauncher {
         process.arguments = ["--run-job", jobURL.path]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        // Publish the job immediately so the host can open a progress window
+        // before the child has finished stamping its own first status.
+        _ = JobStatusReporter(job: job)
         do {
             try process.run()
             Log.info("Spawned conversion process \(process.processIdentifier) for job \(job.id)")
+            DistributedNotificationCenter.default().postNotificationName(
+                JobNotifications.didStart,
+                object: job.id,
+                userInfo: ["fileCount": job.files.count],
+                deliverImmediately: true
+            )
         } catch {
             Log.error("Could not spawn conversion process: \(error)")
             ConversionJobRunner.run(job: job)
@@ -242,15 +283,16 @@ enum Notifier {
             title = report.succeeded == 1 ? "Converted to \(formatName)" : "Converted \(report.succeeded) files to \(formatName)"
             body = report.outputs.count == 1
                 ? report.outputs[0].lastPathComponent
-                : "Saved next to the originals."
+                : "Saved \(destinationSummary(for: job))."
         } else if report.failed == 0 {
             return
         } else if report.succeeded > 0 {
-            title = "Converted \(report.succeeded) of \(report.succeeded + report.failed) files"
-            body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "Some files could not be converted."
+            let total = report.succeeded + report.failed
+            title = "Converted \(report.succeeded) of \(total) files"
+            body = failureSummary(report: report)
         } else {
             title = "Conversion failed"
-            body = report.failures.first.map { "\($0.file): \($0.message)" } ?? "The conversion could not be completed."
+            body = failureSummary(report: report)
         }
 
         if sound {
@@ -261,6 +303,33 @@ enum Notifier {
             // works when banners are turned off or notifications are denied.
             post(title: title, body: body, sound: false)
         }
+    }
+
+    private static func destinationSummary(for job: ConversionJob) -> String {
+        switch job.outputMode {
+        case .sameFolder:
+            return "next to the originals"
+        case .subfolder:
+            let name = job.subfolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "in the “\(name.isEmpty ? "Converted" : name)” folder"
+        case .custom:
+            let path = (job.customOutputPath as NSString).expandingTildeInPath
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return path.isEmpty ? "next to the originals" : "in \(path)"
+        }
+    }
+
+    private static func failureSummary(report: JobReport) -> String {
+        guard let first = report.failures.first else {
+            return "The conversion could not be completed."
+        }
+        let file = URL(fileURLWithPath: first.file).lastPathComponent
+        let message = first.message.count > 180
+            ? String(first.message.prefix(177)) + "…"
+            : first.message
+        let prefix = report.failed > 1 ? "\(report.failed) files failed. " : ""
+        let terminator = message.hasSuffix(".") || message.hasSuffix("!") || message.hasSuffix("?") ? " " : ". "
+        return "\(prefix)\(file): \(message)\(terminator)Open Conversion Jobs for details."
     }
 
     /// The sound preference is independent of notifications: turning banners

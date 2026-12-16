@@ -11,6 +11,7 @@ enum ConversionError: LocalizedError {
     case writeFailed(String)
     case ffmpegMissing
     case ffmpegFailed(String)
+    case cancelled
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +27,8 @@ enum ConversionError: LocalizedError {
             return "ffmpeg was not found. Install it with brew install ffmpeg, then try again."
         case .ffmpegFailed(let message):
             return message
+        case .cancelled:
+            return "The conversion was cancelled."
         }
     }
 }

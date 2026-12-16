@@ -48,7 +48,8 @@ enum CLIRunner {
             try? FileManager.default.removeItem(atPath: path)
             for output in report.outputs { print("OK \(output.path)") }
             for failure in report.failures { print("FAIL \(failure.file): \(failure.message)") }
-            exit(report.failed == 0 ? 0 : 1)
+            if report.cancelled { print("CANCELLED") }
+            exit(report.failed == 0 && !report.cancelled ? 0 : 1)
         } catch {
             print("FAIL could not run job: \(error)")
             exit(1)
@@ -59,7 +60,15 @@ enum CLIRunner {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let config = ConfigStore.shared.load()
         let target = urls.first?.deletingLastPathComponent()
-        let input = MenuBuildInput(selection: urls, target: target, config: config)
+        let capabilities = ConversionCapabilities.detect(config: config)
+        let input = MenuBuildInput(
+            selection: urls,
+            target: target,
+            config: config,
+            ffmpegAvailable: capabilities.ffmpegAvailable,
+            imageFormats: capabilities.imageFormats,
+            videoFormats: capabilities.videoFormats
+        )
         let result = MenuBuilder(input: input).build()
 
         print("MENU title=\(result.menu.title) actions=\(result.actions.count)")
@@ -238,14 +247,211 @@ enum CLIRunner {
             print("SKIP video (ffmpeg not found)")
         }
 
-        // 5. Menu composition
+        // 5. Menu composition: conversion targets follow the selection.
         let image = root.appendingPathComponent("out-jpeg.jpg")
         let video = root.appendingPathComponent("video-mp4.mp4")
-        let menu = MenuBuilder(input: MenuBuildInput(selection: [image, video], target: root, config: ConfigStore.shared.load())).build()
-        print("OK menu actions=\(menu.actions.count) topItems=\(menu.menu.items.first?.submenu?.items.count ?? 0)")
+        var menuConfig = AppConfig()
+        menuConfig.showNewMenu = false
+        menuConfig.showTerminalMenu = false
+        menuConfig.showCopyPath = false
+        menuConfig.showSettingsItem = false
+        menuConfig.showQualityMenu = false
+        menuConfig.showScaleMenu = false
+        menuConfig.actions = []
+
+        let jpegMenu = menu(for: [image], target: root, config: menuConfig)
+        let jpegConvertMenu = convertMenu(in: jpegMenu)
+        check(jpegMenu.actions.contains(.convertImages(.png)), "JPEG menu offers PNG", &failures)
+        check(!(jpegConvertMenu?.items.contains { $0.title == "JPEG" } ?? true), "JPEG menu omits a plain JPEG target", &failures)
+        check(jpegConvertMenu?.items.contains { $0.title == "Compress JPEG" } == true, "JPEG menu offers same-format compression", &failures)
+        check(!hasVideoTargets(jpegMenu.actions), "JPEG menu has no video targets", &failures)
+        check(jpegMenu.actions.count == ImageFormat.allCases.count, "JPEG menu offers every image format plus compression", &failures)
+        check(jpegConvertMenu?.items.first?.title == "Recommended", "Homogeneous selection labels recommended targets", &failures)
+        check(jpegConvertMenu?.items.first?.isEnabled == false, "Recommended label is informational", &failures)
+
+        let pngMenu = menu(for: [root.appendingPathComponent("sample.png")], target: root, config: menuConfig)
+        let pngConvertMenu = convertMenu(in: pngMenu)
+        check(!(pngConvertMenu?.items.contains { $0.title == "PNG" } ?? true), "PNG menu omits a plain PNG target", &failures)
+        check(pngConvertMenu?.items.contains { $0.title == "Re-encode PNG" } == true, "PNG menu offers same-format re-encoding", &failures)
+        check(pngMenu.actions.contains(.convertImages(.jpeg)), "PNG menu offers JPEG", &failures)
+
+        let gifMenu = menu(for: [root.appendingPathComponent("animated.gif")], target: root, config: menuConfig)
+        check(!gifMenu.actions.contains(.convertImages(.gif)), "GIF menu omits GIF target", &failures)
+        check(!hasVideoTargets(gifMenu.actions), "GIF is handled as an image input only", &failures)
+
+        let mp4Menu = menu(for: [video], target: root, config: menuConfig, ffmpegAvailable: true)
+        let mp4ConvertMenu = convertMenu(in: mp4Menu)
+        check(!(mp4ConvertMenu?.items.contains { $0.title == "MP4 (H.264)" } ?? true), "MP4 menu omits a plain MP4 (H.264) target", &failures)
+        check(mp4ConvertMenu?.items.contains { $0.title == "Re-encode MP4 (H.264)" } == true, "MP4 menu offers same-format re-encoding", &failures)
+        check(mp4Menu.actions.contains(.convertVideos(.hevc)), "MP4 menu still offers MP4 (HEVC)", &failures)
+        check(mp4Menu.actions.contains(.convertVideos(.mov)), "MP4 menu offers MOV", &failures)
+        check(!mp4Menu.actions.contains(where: isImageTarget), "MP4 menu has no image targets", &failures)
+
+        let unavailableVideoMenu = menu(for: [video], target: root, config: menuConfig, ffmpegAvailable: false)
+        check(unavailableVideoMenu.actions == [.openSettings], "Missing ffmpeg replaces video targets with a settings link", &failures)
+
+        let webpUnavailableMenu = menu(
+            for: [image],
+            target: root,
+            config: menuConfig,
+            imageFormats: ImageFormat.allCases.filter { $0 != .webp }
+        )
+        let webpUnavailableConvert = convertMenu(in: webpUnavailableMenu)
+        check(webpUnavailableConvert?.items.contains { $0.title == "WebP" } == false, "Unavailable WebP encoder is hidden", &failures)
+
+        let reducedImageMenu = menu(
+            for: [image],
+            target: root,
+            config: menuConfig,
+            imageFormats: [.png, .webp]
+        )
+        let reducedImageConvert = convertMenu(in: reducedImageMenu)
+        check(reducedImageConvert?.items.contains { $0.title == "WebP" } == true, "Available WebP encoder is shown", &failures)
+        check(reducedImageConvert?.items.contains { $0.title == "HEIC" } == false, "Unsupported image encoders are hidden", &failures)
+        check(reducedImageConvert?.items.contains { $0.title == "Compress JPEG" } == false, "Same-format compression is hidden when the encoder is unavailable", &failures)
+
+        let reducedVideoMenu = menu(
+            for: [video],
+            target: root,
+            config: menuConfig,
+            videoFormats: [.hevc]
+        )
+        let reducedVideoConvert = convertMenu(in: reducedVideoMenu)
+        check(reducedVideoConvert?.items.contains { $0.title == "MP4 (HEVC)" } == true, "Available video encoder is shown", &failures)
+        check(reducedVideoConvert?.items.contains { $0.title == "MOV" } == false, "Unsupported video encoders are hidden", &failures)
+
+        let noVideoEncoderMenu = menu(
+            for: [video],
+            target: root,
+            config: menuConfig,
+            ffmpegAvailable: true,
+            videoFormats: []
+        )
+        check(noVideoEncoderMenu.actions == [.openSettings], "Missing video encoders produce a settings link", &failures)
+
+        var preferredConfig = menuConfig
+        preferredConfig.image.format = ImageFormat.webp.rawValue
+        let preferredMenu = menu(for: [root.appendingPathComponent("sample.png")], target: root, config: preferredConfig)
+        check(preferredMenu.actions.first == .convertImages(.webp), "Preferred image format is listed first", &failures)
+
+        let mixedMenu = menu(for: [image, video], target: root, config: menuConfig)
+        check(mixedMenu.actions.contains(.convertImages(.png)), "Mixed menu offers image targets", &failures)
+        check(mixedMenu.actions.contains(.convertVideos(.mov)), "Mixed menu offers video targets", &failures)
+        let mixedConvertMenu = mixedMenu.menu.items.first?.submenu?
+            .items.first { $0.title == "Convert" }?.submenu
+        check(mixedConvertMenu?.items.contains { $0.title == "Image" && $0.submenu != nil } == true, "Mixed menu keeps an Image submenu", &failures)
+        check(mixedConvertMenu?.items.contains { $0.title == "Video" && $0.submenu != nil } == true, "Mixed menu keeps a Video submenu", &failures)
+
+        let textMenu = menu(for: [root.appendingPathComponent("notes.txt")], target: root, config: menuConfig)
+        check(textMenu.actions.isEmpty, "Non-media files get no Convert menu", &failures)
+
+        var orderedConfig = menuConfig
+        orderedConfig.showNewMenu = true
+        let mediaOrderMenu = menu(for: [image], target: root, config: orderedConfig)
+        let mediaRootTitles = mediaOrderMenu.menu.items.first?.submenu?.items.map(\.title) ?? []
+        check(
+            Array(mediaRootTitles.prefix(2)) == ["Convert", "New"],
+            "Convert is listed above New for convertible selections",
+            &failures
+        )
+        let textOrderMenu = menu(for: [root.appendingPathComponent("notes.txt")], target: root, config: orderedConfig)
+        let textRootTitles = textOrderMenu.menu.items.first?.submenu?.items.map(\.title) ?? []
+        check(textRootTitles.first == "New", "New stays first for non-convertible selections", &failures)
+        check(!textRootTitles.contains("Convert"), "Non-convertible selections have no Convert item", &failures)
+
+        let jpegAndTextMenu = menu(for: [image, root.appendingPathComponent("notes.txt")], target: root, config: menuConfig)
+        check(jpegAndTextMenu.actions.count == jpegMenu.actions.count, "Non-media neighbours are skipped", &failures)
+        check(jpegAndTextMenu.menu.items.isEmpty == false, "Conversion menu still appears with non-media neighbours", &failures)
+
+        let settingsFormMenu = menu(
+            for: [image],
+            target: root,
+            config: {
+                var config = menuConfig
+                config.showCopyPath = true
+                return config
+            }()
+        )
+        check(settingsFormMenu.actions.contains(.copyPath), "Copy Path is available for a selected file", &failures)
+
+        let containerMenu = menu(for: [], target: root, config: {
+            var config = menuConfig
+            config.showCopyPath = true
+            return config
+        }())
+        check(containerMenu.actions.contains(.copyPath), "Copy Path is available from a folder's empty area", &failures)
+
+        print("OK menu composition checks")
+
+        // 6. Job status: cancellation markers stop a queued job and leave a
+        // durable record for the Conversion Jobs window.
+        let cancelledJobID = UUID().uuidString
+        let cancelledJob = ConversionJob(
+            id: cancelledJobID,
+            kind: .image,
+            files: [image.path],
+            image: ImageOptions(),
+            outputMode: .sameFolder,
+            revealWhenDone: false,
+            notifyWhenDone: false,
+            playSound: false
+        )
+        try? JobFiles.requestCancel(id: cancelledJobID)
+        let cancelledReport = ConversionJobRunner.run(job: cancelledJob)
+        let cancelledStatus = JobFiles.loadStatuses().first { $0.id == cancelledJobID }
+        check(cancelledReport.cancelled, "Cancellation marker stops a queued job", &failures)
+        check(cancelledStatus?.state == .cancelled, "Cancelled job publishes its status", &failures)
+        JobFiles.removeStatus(id: cancelledJobID)
+        print("OK job status checks")
 
         print(failures == 0 ? "SELFTEST passed" : "SELFTEST failed (\(failures) failures)")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    private static func menu(
+        for selection: [URL],
+        target: URL,
+        config: AppConfig,
+        ffmpegAvailable: Bool = true,
+        imageFormats: [ImageFormat] = ImageFormat.allCases,
+        videoFormats: [VideoFormat] = VideoFormat.allCases
+    ) -> MenuBuildResult {
+        MenuBuilder(
+            input: MenuBuildInput(
+                selection: selection,
+                target: target,
+                config: config,
+                ffmpegAvailable: ffmpegAvailable,
+                imageFormats: imageFormats,
+                videoFormats: videoFormats
+            )
+        ).build()
+    }
+
+    private static func convertMenu(in result: MenuBuildResult) -> NSMenu? {
+        result.menu.items.first?.submenu?
+            .items.first { $0.title == "Convert" }?.submenu
+    }
+
+    private static func hasVideoTargets(_ actions: [MenuAction]) -> Bool {
+        actions.contains { action in
+            if case .convertVideos = action { return true }
+            return false
+        }
+    }
+
+    private static func isImageTarget(_ action: MenuAction) -> Bool {
+        if case .convertImages = action { return true }
+        return false
+    }
+
+    private static func check(_ condition: Bool, _ label: String, _ failures: inout Int) {
+        if condition {
+            print("OK \(label)")
+        } else {
+            print("FAIL \(label)")
+            failures += 1
+        }
     }
 
     private static func runProcess(_ executable: String, _ arguments: [String]) -> Bool {

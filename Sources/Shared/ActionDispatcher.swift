@@ -75,12 +75,13 @@ enum ActionDispatcher {
     // MARK: - Conversion
 
     private static func startConversion(kind: ConversionJob.Kind, format: String, selection: [URL], config: AppConfig) {
+        let plan = ConversionSelection(selection: selection)
         let files: [URL]
         switch kind {
         case .image:
-            files = selection.filter { InputTypes.image.contains($0.pathExtension.lowercased()) }
+            files = plan.images
         case .video:
-            files = selection.filter { InputTypes.video.contains($0.pathExtension.lowercased()) }
+            files = plan.videos
         }
         guard !files.isEmpty else {
             Log.error("Conversion requested but no matching files were selected")
@@ -157,11 +158,23 @@ enum CustomActionRunner {
 
         switch action.kind {
         case .shell:
-            runShell(action.command, title: action.title, selection: selection, directory: directory)
+            runLogged(
+                "/bin/zsh",
+                ["-lc", action.command],
+                workingDirectory: directory,
+                selection: selection,
+                action: action
+            )
         case .application:
             var arguments = ["-a", action.command]
             arguments.append(contentsOf: selection.map { $0.path })
-            run("/usr/bin/open", arguments, workingDirectory: directory, selection: selection, title: action.title)
+            runLogged(
+                "/usr/bin/open",
+                arguments,
+                workingDirectory: directory,
+                selection: selection,
+                action: action
+            )
         case .url:
             let first = selection.first?.path ?? directory.path
             let expanded = action.command
@@ -172,15 +185,40 @@ enum CustomActionRunner {
                 Notifier.post(title: "Action failed", body: "\(action.title) has an invalid URL.")
                 return
             }
-            NSWorkspace.shared.open(url)
+            if !NSWorkspace.shared.open(url) {
+                Log.error("Custom action \(action.title) could not open \(expanded)")
+                Notifier.post(title: "Action failed", body: "\(action.title) could not open its URL.")
+            }
         }
     }
 
-    private static func runShell(_ command: String, title: String, selection: [URL], directory: URL) {
-        run("/bin/zsh", ["-lc", command], workingDirectory: directory, selection: selection, title: title)
-    }
+    private static func runLogged(
+        _ executable: String,
+        _ arguments: [String],
+        workingDirectory: URL,
+        selection: [URL],
+        action: CustomAction
+    ) {
+        let logURL = makeLogURL(for: action)
+        let logHandle: FileHandle?
+        do {
+            AppPaths.ensureDirectories()
+            FileManager.default.createFile(atPath: logURL.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: logURL)
+            try handle.write(contentsOf: invocationLog(
+                executable: executable,
+                arguments: arguments,
+                workingDirectory: workingDirectory,
+                selection: selection,
+                action: action
+            ))
+            logHandle = handle
+            Log.info("Custom action \(action.title) log: \(logURL.path)")
+        } catch {
+            logHandle = nil
+            Log.error("Could not create log for action \(action.title): \(error)")
+        }
 
-    private static func run(_ executable: String, _ arguments: [String], workingDirectory: URL, selection: [URL], title: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -191,24 +229,89 @@ enum CustomActionRunner {
         environment["BUNON_SELECTED_PATHS"] = selection.map { $0.path }.joined(separator: "\n")
         environment["BUNON_FIRST_PATH"] = selection.first?.path ?? workingDirectory.path
         process.environment = environment
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardOutput = logHandle ?? FileHandle.nullDevice
+        process.standardError = logHandle ?? FileHandle.nullDevice
 
         process.terminationHandler = { finished in
-            guard finished.terminationStatus != 0 else { return }
-            Log.error("Custom action \(title) exited with status \(finished.terminationStatus)")
-            Notifier.post(
-                title: "Action failed",
-                body: "\(title) exited with status \(finished.terminationStatus)."
-            )
+            let status = finished.terminationStatus
+            if let logHandle {
+                let footer = "\n[\(timestamp())] [exit \(status)]\n"
+                try? logHandle.write(contentsOf: Data(footer.utf8))
+                try? logHandle.close()
+            }
+            guard status != 0 else { return }
+            Log.error("Custom action \(action.title) exited with status \(status)")
+            var body = "\(action.title) exited with status \(status)."
+            if let output = failureOutput(from: logURL) {
+                body += " \(output)"
+            }
+            Notifier.post(title: "Action failed", body: body)
         }
 
         do {
             try process.run()
         } catch {
+            if let logHandle { try? logHandle.close() }
             Log.error("Custom action failed to launch: \(error)")
-            Notifier.post(title: "Action failed", body: "\(title) could not be started: \(error.localizedDescription)")
+            Notifier.post(
+                title: "Action failed",
+                body: "\(action.title) could not be started: \(error.localizedDescription)"
+            )
         }
+    }
+
+    private static func invocationLog(
+        executable: String,
+        arguments: [String],
+        workingDirectory: URL,
+        selection: [URL],
+        action: CustomAction
+    ) -> Data {
+        var lines: [String] = []
+        lines.append("[\(timestamp())] \(action.title)")
+        lines.append("Kind: \(action.kind.title)")
+        lines.append("Executable: \(executable)")
+        if !arguments.isEmpty {
+            lines.append("Arguments: \(arguments.joined(separator: " "))")
+        }
+        lines.append("Working directory: \(workingDirectory.path)")
+        lines.append("Selected paths:")
+        if selection.isEmpty {
+            lines.append("  (none)")
+        } else {
+            lines.append(contentsOf: selection.map { "  \($0.path)" })
+        }
+        lines.append("--- output ---")
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    private static func makeLogURL(for action: CustomAction) -> URL {
+        let safeTitle = String(action.title.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+            .prefix(40)
+        let name = safeTitle.isEmpty ? "action" : String(safeTitle)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let token = String(UUID().uuidString.prefix(4))
+        return AppPaths.actionsLogsDirectory.appendingPathComponent("\(stamp)-\(name)-\(token).log")
+    }
+
+    private static func failureOutput(from logURL: URL) -> String? {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8),
+              let marker = text.range(of: "--- output ---") else {
+            return nil
+        }
+        let lines = text[marker.upperBound...]
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("[exit ") }
+        guard !lines.isEmpty else { return nil }
+        let summary = lines.suffix(3).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !summary.isEmpty else { return nil }
+        return summary.count > 240 ? "…" + summary.suffix(239) : summary
+    }
+
+    private static func timestamp() -> String {
+        ISO8601DateFormatter().string(from: Date())
     }
 
     private static func encode(_ value: String) -> String {

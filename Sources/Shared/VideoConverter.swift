@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 
 enum VideoConverter {
     static func convert(
@@ -6,8 +7,12 @@ enum VideoConverter {
         to destination: URL,
         format: VideoFormat,
         options: VideoOptions,
-        progress: ((Double) -> Void)? = nil
+        progress: ((Double) -> Void)? = nil,
+        isCancelled: @escaping () -> Bool = { false }
     ) throws {
+        if isCancelled() {
+            throw ConversionError.cancelled
+        }
         guard let ffmpeg = FFmpegLocator.locate() else {
             throw ConversionError.ffmpegMissing
         }
@@ -62,9 +67,26 @@ enum VideoConverter {
             throw ConversionError.ffmpegFailed(error.localizedDescription)
         }
 
+        let cancelledByMonitor = CancellationFlag()
+        let monitorQueue = DispatchQueue(label: "com.bunon.context.ffmpeg-cancel")
+        let cancelTimer = DispatchSource.makeTimerSource(queue: monitorQueue)
+        cancelTimer.schedule(deadline: .now() + 0.2, repeating: 0.2)
+        cancelTimer.setEventHandler {
+            guard !cancelledByMonitor.isSet, isCancelled() else { return }
+            cancelledByMonitor.set()
+            process.terminate()
+        }
+        cancelTimer.resume()
+
         process.waitUntilExit()
+        cancelTimer.cancel()
         outputPipe.fileHandleForReading.readabilityHandler = nil
         try? errorHandle.close()
+
+        if cancelledByMonitor.isSet || (isCancelled() && process.terminationStatus != 0) {
+            try? FileManager.default.removeItem(at: destination)
+            throw ConversionError.cancelled
+        }
 
         let errorText = (try? String(contentsOf: errorURL, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -213,5 +235,22 @@ enum VideoConverter {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         guard let text = String(data: data, encoding: .utf8) else { return 0 }
         return Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+    }
+}
+
+private final class CancellationFlag {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set() {
+        lock.lock()
+        value = true
+        lock.unlock()
     }
 }

@@ -116,6 +116,30 @@ struct CustomAction: Codable, Identifiable, Equatable {
         "magnifyingglass", "link", "square.and.arrow.up", "play", "hammer", "wand.and.stars",
         "textformat", "photo", "film", "chevron.left.forwardslash.chevron.right", "globe"
     ]
+
+    static func symbolTitle(for symbol: String) -> String {
+        switch symbol {
+        case "bolt": return "Bolt"
+        case "terminal": return "Terminal"
+        case "folder": return "Folder"
+        case "doc": return "Document"
+        case "arrow.down.doc": return "Download Document"
+        case "printer": return "Print"
+        case "scissors": return "Scissors"
+        case "magnifyingglass": return "Search"
+        case "link": return "Link"
+        case "square.and.arrow.up": return "Share"
+        case "play": return "Play"
+        case "hammer": return "Build"
+        case "wand.and.stars": return "Magic Wand"
+        case "textformat": return "Text"
+        case "photo": return "Photo"
+        case "film": return "Film"
+        case "chevron.left.forwardslash.chevron.right": return "Code"
+        case "globe": return "Globe"
+        default: return symbol
+        }
+    }
 }
 
 // MARK: - Config
@@ -137,6 +161,7 @@ struct AppConfig: Codable, Equatable {
     var revealAfterConversion: Bool = true
     var notificationsEnabled: Bool = true
     var playSoundAfterConversion: Bool = false
+    var showProgressWindow: Bool = true
 
     // Conversion defaults
     var image: ImageOptions = ImageOptions()
@@ -163,15 +188,22 @@ struct AppConfig: Codable, Equatable {
 
     // Tools
     var ffmpegPath: String = ""
+    /// Mirrored by the host after it checks for ffmpeg, because the sandboxed
+    /// Finder extension cannot probe outside its container.
+    var ffmpegAvailable: Bool = false
+    /// Image and video targets the host can actually encode right now.
+    var supportedImageFormats: [String] = ImageFormat.allCases.map(\.rawValue)
+    var supportedVideoFormats: [String] = VideoFormat.allCases.map(\.rawValue)
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case version, menuTitle, showNewMenu, showConvertMenu, showTerminalMenu, showCopyPath
         case showQualityMenu, showScaleMenu, showSettingsItem, revealAfterConversion
-        case notificationsEnabled, playSoundAfterConversion, image, video
+        case notificationsEnabled, playSoundAfterConversion, showProgressWindow, image, video
         case outputMode, outputSubfolderName, customOutputPath, enabledNewFileTypes
         case terminalBundleIDs, defaultTerminalBundleID, installedTerminalBundleIDs, actions, ffmpegPath
+        case ffmpegAvailable, supportedImageFormats, supportedVideoFormats
     }
 
     init(from decoder: Decoder) throws {
@@ -189,6 +221,7 @@ struct AppConfig: Codable, Equatable {
         revealAfterConversion = c.value(.revealAfterConversion, d.revealAfterConversion)
         notificationsEnabled = c.value(.notificationsEnabled, d.notificationsEnabled)
         playSoundAfterConversion = c.value(.playSoundAfterConversion, d.playSoundAfterConversion)
+        showProgressWindow = c.value(.showProgressWindow, d.showProgressWindow)
         image = c.value(.image, d.image)
         video = c.value(.video, d.video)
         outputMode = c.value(.outputMode, d.outputMode)
@@ -200,6 +233,9 @@ struct AppConfig: Codable, Equatable {
         installedTerminalBundleIDs = c.value(.installedTerminalBundleIDs, d.installedTerminalBundleIDs)
         actions = c.value(.actions, d.actions)
         ffmpegPath = c.value(.ffmpegPath, d.ffmpegPath)
+        ffmpegAvailable = c.value(.ffmpegAvailable, d.ffmpegAvailable)
+        supportedImageFormats = c.value(.supportedImageFormats, d.supportedImageFormats)
+        supportedVideoFormats = c.value(.supportedVideoFormats, d.supportedVideoFormats)
     }
 }
 

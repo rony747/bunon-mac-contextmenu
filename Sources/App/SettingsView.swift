@@ -1,6 +1,17 @@
 import AppKit
 import FinderSync
+import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
+
+private func presentSettingsAlert(title: String, message: String) {
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = title
+    alert.informativeText = message
+    alert.addButton(withTitle: "OK")
+    alert.runModal()
+}
 
 // MARK: - Model
 
@@ -8,10 +19,19 @@ final class SettingsModel: ObservableObject {
     @Published var config: AppConfig {
         didSet {
             guard !isLoading else { return }
-            ConfigStore.shared.save(config)
+            // Keep the extension's mirrored copy in sync with host-only facts
+            // such as whether ffmpeg is currently available.
+            let refreshed = HostCapabilities.refreshed(config, includeTerminals: false)
+            ConfigStore.shared.save(refreshed.config)
+            if refreshed.changed {
+                isLoading = true
+                config = refreshed.config
+                isLoading = false
+            }
         }
     }
 
+    @Published private(set) var refreshToken = 0
     private var isLoading = false
     private var observer: NSObjectProtocol?
 
@@ -29,6 +49,17 @@ final class SettingsModel: ObservableObject {
             self.config = disk
             self.isLoading = false
         }
+    }
+
+    func refreshHostCapabilities() {
+        let refreshed = HostCapabilities.refreshed(config, includeTerminals: true)
+        if refreshed.changed {
+            isLoading = true
+            config = refreshed.config
+            isLoading = false
+        }
+        ConfigStore.shared.save(refreshed.config)
+        refreshToken += 1
     }
 
     deinit {
@@ -65,6 +96,8 @@ struct SettingsView: View {
 private struct GeneralSettingsView: View {
     @ObservedObject var model: SettingsModel
     @State private var extensionEnabled = FIFinderSyncController.isExtensionEnabled
+    @State private var launchAtLogin = false
+    @State private var launchAtLoginRequiresApproval = false
 
     var body: some View {
         Form {
@@ -80,6 +113,7 @@ private struct GeneralSettingsView: View {
                 Toggle("Reveal results in Finder", isOn: $model.config.revealAfterConversion)
                 Toggle("Show a notification", isOn: $model.config.notificationsEnabled)
                 Toggle("Play a sound", isOn: $model.config.playSoundAfterConversion)
+                Toggle("Show the progress window for multi-file conversions", isOn: $model.config.showProgressWindow)
             }
 
             Section("Where converted files go") {
@@ -99,35 +133,266 @@ private struct GeneralSettingsView: View {
                 }
             }
 
-            Section("Finder extension") {
+            Section("Setup Status") {
+                extensionStatusRow
+                ffmpegStatusRow
+                webPStatusRow
+                outputStatusRow
                 HStack(spacing: 10) {
-                    Image(systemName: extensionEnabled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(extensionEnabled ? Color.green : Color.orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(extensionEnabled ? "Enabled" : "Not enabled yet")
-                            .font(.body.weight(.medium))
-                        Text(extensionEnabled
-                             ? "Right-click any file in Finder to use Bunon Context."
-                             : "Enable Bunon Context in System Settings → General → Login Items & Extensions → Finder Extensions.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Button("Refresh Status") { refreshStatus() }
+                    Button("Conversion Jobs…") {
+                        (NSApp.delegate as? AppDelegate)?.showJobs()
                     }
                     Spacer()
-                    Button(extensionEnabled ? "Settings…" : "Enable…") {
-                        ExtensionHelper.openExtensionSettings()
+                    Button("Open Logs") {
+                        NSWorkspace.shared.open(AppPaths.logsDirectory)
                     }
-                }
-                HStack {
-                    Button("Check again") { extensionEnabled = FIFinderSyncController.isExtensionEnabled }
-                    Button("Open logs") { NSWorkspace.shared.open(AppPaths.logsDirectory) }
-                    Spacer()
-                    Button("Reveal config file") {
+                    Button("Reveal Config") {
                         NSWorkspace.shared.activateFileViewerSelecting([AppPaths.configURL])
                     }
                 }
             }
+
+            Section("Startup") {
+                Toggle("Launch Bunon Context at login", isOn: launchAtLoginBinding)
+                Text("Starts quietly in the menu bar at login without opening this window.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if launchAtLoginRequiresApproval {
+                    HStack {
+                        Text("Approve Bunon Context in System Settings → General → Login Items.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…") {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                    }
+                }
+            }
+
+            Section("Settings Backup") {
+                HStack(spacing: 12) {
+                    Button("Export Settings…") { exportSettings() }
+                    Button("Import Settings…") { importSettings() }
+                    Spacer()
+                }
+                Text("Exports preferences and custom actions as a JSON file. Importing replaces the current settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .onAppear {
+            extensionEnabled = FIFinderSyncController.isExtensionEnabled
+            syncLaunchAtLogin()
+        }
+    }
+
+    private var extensionStatusRow: some View {
+        statusRow(
+            title: "Finder extension",
+            icon: extensionEnabled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            tint: extensionEnabled ? .green : .orange,
+            detail: extensionEnabled
+                ? "Enabled — right-click in Finder to use Bunon Context."
+                : "Not enabled yet. Enable it in System Settings → General → Login Items & Extensions → Finder Extensions.",
+            buttonTitle: extensionEnabled ? "Settings…" : "Enable…",
+            buttonAction: { ExtensionHelper.openExtensionSettings() }
+        )
+    }
+
+    private var ffmpegStatusRow: some View {
+        let ffmpeg = FFmpegLocator.locate(config: model.config)
+        return statusRow(
+            title: "Video conversion (ffmpeg)",
+            icon: ffmpeg == nil ? "xmark.circle.fill" : "checkmark.circle.fill",
+            tint: ffmpeg == nil ? .red : .green,
+            detail: ffmpeg.map { "Found at \($0.path)" } ?? "Not found — video targets are hidden from Finder.",
+            command: ffmpeg == nil ? "brew install ffmpeg" : nil
+        )
+    }
+
+    private var webPStatusRow: some View {
+        let cwebp = ToolLocator.locate("cwebp")
+        return statusRow(
+            title: "WebP encoding (cwebp)",
+            icon: cwebp == nil ? "xmark.circle.fill" : "checkmark.circle.fill",
+            tint: cwebp == nil ? .red : .green,
+            detail: cwebp.map { "Found at \($0.path)" } ?? "Not found — WebP targets are hidden from Finder.",
+            command: cwebp == nil ? "brew install webp" : nil
+        )
+    }
+
+    private var outputStatusRow: some View {
+        let summary = outputLocationSummary
+        return statusRow(
+            title: "Output location",
+            icon: summary.warning ? "exclamationmark.triangle.fill" : "folder",
+            tint: summary.warning ? .orange : Color(nsColor: .secondaryLabelColor),
+            detail: summary.text
+        )
+    }
+
+    private var outputLocationSummary: (text: String, warning: Bool) {
+        switch model.config.outputMode {
+        case .sameFolder:
+            return ("Next to each original file.", false)
+        case .subfolder:
+            let trimmed = model.config.outputSubfolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ("In a “\(trimmed.isEmpty ? "Converted" : trimmed)” folder next to each original.", false)
+        case .custom:
+            let path = (model.config.customOutputPath as NSString).expandingTildeInPath
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if path.isEmpty {
+                return ("The fixed folder is empty — files fall back to the original folder.", true)
+            }
+            return ("In \((path as NSString).abbreviatingWithTildeInPath)", false)
+        }
+    }
+
+    @ViewBuilder
+    private func statusRow(
+        title: String,
+        icon: String,
+        tint: Color,
+        detail: String,
+        command: String? = nil,
+        buttonTitle: String? = nil,
+        buttonAction: (() -> Void)? = nil
+    ) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(tint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let command {
+                    HStack(spacing: 6) {
+                        Text(command)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                        Button("Copy") {
+                            copyToPasteboard(command)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            if let buttonTitle, let buttonAction {
+                Button(buttonTitle, action: buttonAction)
+            }
+        }
+    }
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLogin },
+            set: { enabled in updateLaunchAtLogin(enabled) }
+        )
+    }
+
+    private func syncLaunchAtLogin() {
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled || status == .requiresApproval
+        launchAtLoginRequiresApproval = status == .requiresApproval
+    }
+
+    private func updateLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Could not update the login item"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        }
+        syncLaunchAtLogin()
+    }
+
+    private func refreshStatus() {
+        extensionEnabled = FIFinderSyncController.isExtensionEnabled
+        model.refreshHostCapabilities()
+        syncLaunchAtLogin()
+    }
+
+    private func copyToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Bunon Context Settings.json"
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        var portable = model.config
+        // Host-derived facts are recomputed after import on the destination Mac.
+        portable.ffmpegAvailable = false
+        portable.supportedImageFormats = ImageFormat.allCases.map(\.rawValue)
+        portable.supportedVideoFormats = VideoFormat.allCases.map(\.rawValue)
+        portable.installedTerminalBundleIDs = []
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(portable).write(to: url, options: .atomic)
+        } catch {
+            presentSettingsAlert(title: "Could not export settings", message: error.localizedDescription)
+        }
+    }
+
+    private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  ["menuTitle", "actions", "image"].contains(where: { object[$0] != nil }) else {
+                throw NSError(
+                    domain: "com.bunon.context",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "The selected file is not a Bunon Context settings export."]
+                )
+            }
+            let imported = try JSONDecoder().decode(AppConfig.self, from: data)
+
+            let confirmation = NSAlert()
+            confirmation.alertStyle = .warning
+            confirmation.messageText = "Replace all settings?"
+            confirmation.informativeText = "Your current preferences and custom actions will be replaced by the imported file."
+            confirmation.addButton(withTitle: "Replace Settings")
+            confirmation.addButton(withTitle: "Cancel")
+            guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+
+            model.config = imported
+            model.refreshHostCapabilities()
+        } catch {
+            presentSettingsAlert(title: "Could not import settings", message: error.localizedDescription)
+        }
     }
 
     private func chooseOutputFolder() {
@@ -150,7 +415,7 @@ private struct ConvertSettingsView: View {
     var body: some View {
         Form {
             Section("Image defaults") {
-                Picker("Format", selection: $model.config.image.format) {
+                Picker("Preferred format", selection: $model.config.image.format) {
                     ForEach(ImageFormat.allCases) { format in
                         Text(format.displayName).tag(format.rawValue)
                     }
@@ -176,13 +441,13 @@ private struct ConvertSettingsView: View {
                     Text("px (0 = unlimited)").foregroundStyle(.secondary)
                 }
                 Toggle("Clamp to a power-of-two size", isOn: $model.config.image.clampPowerOfTwo)
-                Text("These defaults are applied when you pick a format from the right-click menu. Quality and scale can also be changed directly in the menu.")
+                Text("Applied when you convert from the right-click menu. Your preferred format is listed first when it is available for the selected files; the source format itself is not suggested.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section("Video defaults") {
-                Picker("Format", selection: $model.config.video.format) {
+                Picker("Preferred format", selection: $model.config.video.format) {
                     ForEach(VideoFormat.allCases) { format in
                         Text(format.displayName).tag(format.rawValue)
                     }
@@ -216,6 +481,9 @@ private struct ConvertSettingsView: View {
                         Text("\(model.config.video.gifFPS) fps").monospacedDigit()
                     }
                 }
+                Text("Your preferred format is listed first when it is available for the selected videos.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("ffmpeg") {
@@ -299,6 +567,9 @@ private struct MenuSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { terminals = TerminalCatalog.installed() }
+        .onChange(of: model.refreshToken) { _, _ in
+            terminals = TerminalCatalog.installed()
+        }
     }
 
     private func binding(for type: NewFileType) -> Binding<Bool> {
@@ -375,7 +646,7 @@ private struct ActionsSettingsView: View {
             }
 
             Divider()
-            HStack {
+            HStack(spacing: 10) {
                 Menu {
                     Button("Shell Command") { add(kind: .shell) }
                     Button("Open Application") { add(kind: .application) }
@@ -391,6 +662,23 @@ private struct ActionsSettingsView: View {
                 Text("\(model.config.actions.count) action\(model.config.actions.count == 1 ? "" : "s")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                Menu {
+                    Button("Import Actions…") { importActions() }
+                    Button("Export Actions…") { exportActions() }
+                        .disabled(model.config.actions.isEmpty)
+                    Divider()
+                    Button("Open Action Logs") {
+                        AppPaths.ensureDirectories()
+                        NSWorkspace.shared.open(AppPaths.actionsLogsDirectory)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Import, export or open action logs")
+                .accessibilityLabel("Action options")
             }
             .padding(12)
         }
@@ -445,6 +733,57 @@ private struct ActionsSettingsView: View {
     private func delete(_ id: String) {
         model.config.actions.removeAll { $0.id == id }
     }
+
+    private func importActions() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            var imported = try decodeImportedActions(data)
+            guard !imported.isEmpty else {
+                throw NSError(
+                    domain: "com.bunon.context",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "No custom actions were found in the selected file."]
+                )
+            }
+            for index in imported.indices {
+                imported[index].id = UUID().uuidString
+            }
+            model.config.actions.append(contentsOf: imported)
+        } catch {
+            presentSettingsAlert(title: "Could not import actions", message: error.localizedDescription)
+        }
+    }
+
+    private func exportActions() {
+        guard !model.config.actions.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Bunon Context Actions.json"
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(model.config.actions).write(to: url, options: .atomic)
+        } catch {
+            presentSettingsAlert(title: "Could not export actions", message: error.localizedDescription)
+        }
+    }
+
+    private func decodeImportedActions(_ data: Data) throws -> [CustomAction] {
+        if let actions = try? JSONDecoder().decode([CustomAction].self, from: data) {
+            return actions
+        }
+        return try JSONDecoder().decode(AppConfig.self, from: data).actions
+    }
 }
 
 private struct ActionEditor: View {
@@ -462,7 +801,7 @@ private struct ActionEditor: View {
                 TextField("Title", text: $action.title)
                 Picker("Icon", selection: $action.symbol) {
                     ForEach(CustomAction.symbolChoices, id: \.self) { symbol in
-                        Label(symbol, systemImage: symbol).tag(symbol)
+                        Label(CustomAction.symbolTitle(for: symbol), systemImage: symbol).tag(symbol)
                     }
                 }
                 Picker("Type", selection: $action.kind) {
@@ -495,12 +834,15 @@ private struct ActionEditor: View {
                             .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
                     )
                     .frame(height: 92)
-                Text("Runs in the selected folder. BUNON_TARGET_DIR, BUNON_FIRST_PATH and BUNON_SELECTED_PATHS (newline separated) are available.")
+                Text("Runs in the selected folder. BUNON_TARGET_DIR, BUNON_FIRST_PATH and BUNON_SELECTED_PATHS (newline separated) are available. Output and errors are saved to Action Logs.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .application:
-                TextField("Application name or path", text: $action.command)
-                Text("For example: Visual Studio Code, or /Applications/Utilities/Terminal.app")
+                HStack {
+                    TextField("Application name or path", text: $action.command)
+                    Button("Choose…") { chooseApplication() }
+                }
+                Text("Choose an app, or enter its name or path. Its output is saved to Action Logs.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .url:
@@ -523,6 +865,19 @@ private struct ActionEditor: View {
         }
         .padding(20)
         .frame(width: 560, height: 500)
+    }
+
+    private func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url {
+            action.command = url.path
+        }
     }
 
     private var canSave: Bool {
@@ -588,8 +943,8 @@ private struct AboutSettingsView: View {
     }
 
     private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.4"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
         return "\(version) (\(build))"
     }
 }

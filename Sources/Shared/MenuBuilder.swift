@@ -43,6 +43,8 @@ struct MenuBuildInput {
     var config: AppConfig
     var terminals: [TerminalDescriptor] = TerminalCatalog.installedDescriptors()
     var ffmpegAvailable: Bool = FFmpegLocator.locate() != nil
+    var imageFormats: [ImageFormat] = ImageFormat.allCases
+    var videoFormats: [VideoFormat] = VideoFormat.allCases
     var appIcon: NSImage?
 }
 
@@ -65,18 +67,19 @@ final class MenuBuilder {
         let title = displayTitle(config.menuTitle)
         let rootMenu = NSMenu(title: title)
 
-        if config.showNewMenu, let directory = newFileDirectory(),
-           let newItem = newFileItem(directory: directory) {
-            rootMenu.addItem(newItem)
-        }
-        if config.showConvertMenu {
-            let convertItem = convertItem()
-            if let convertItem { rootMenu.addItem(convertItem) }
-        }
+        // Converting the selection is the primary action when the selection
+        // supports it, so put it above the New menu in that case.
+        let convertMenu = config.showConvertMenu ? convertItem() : nil
+        let newFileMenu: NSMenuItem? = {
+            guard config.showNewMenu, let directory = newFileDirectory() else { return nil }
+            return newFileItem(directory: directory)
+        }()
+        if let convertMenu { rootMenu.addItem(convertMenu) }
+        if let newFileMenu { rootMenu.addItem(newFileMenu) }
         if config.showTerminalMenu, let directory = terminalDirectory() {
             rootMenu.addItem(terminalItem(directory: directory))
         }
-        if config.showCopyPath, !input.selection.isEmpty {
+        if config.showCopyPath, !input.selection.isEmpty || input.target != nil {
             let item = makeItem(title: "Copy Path", symbol: "doc.on.doc", action: .copyPath)
             rootMenu.addItem(item)
         }
@@ -140,170 +143,251 @@ final class MenuBuilder {
     // MARK: - Convert
 
     private func convertItem() -> NSMenuItem? {
-        let kinds = input.selection.map(FileKind.detect)
-        let images = input.selection.filter { InputTypes.image.contains($0.pathExtension.lowercased()) }
-        let videos = input.selection.filter { InputTypes.video.contains($0.pathExtension.lowercased()) }
-        guard !images.isEmpty || !videos.isEmpty else { return nil }
+        let plan = ConversionSelection(selection: input.selection)
+        guard plan.hasImages || plan.hasVideos else { return nil }
 
         let item = NSMenuItem(title: "Convert", action: nil, keyEquivalent: "")
         item.image = symbol("arrow.triangle.2.circlepath")
         let submenu = NSMenu(title: "Convert")
         item.submenu = submenu
 
-        if !images.isEmpty {
-            submenu.addItem(imageItem())
+        if plan.isMixedMedia {
+            // With both kinds selected, keep the categories separate so it is
+            // clear which files each format choice applies to.
+            if let imageMenu = imageMenu(for: plan) {
+                submenu.addItem(submenuItem(title: "Image", symbol: "photo", submenu: imageMenu))
+            }
+            if let videoMenu = videoMenu(for: plan) {
+                submenu.addItem(submenuItem(title: "Video", symbol: "film", submenu: videoMenu))
+            }
+            if !submenu.items.isEmpty {
+                submenu.addItem(.separator())
+                submenu.addItem(informationalItem("Mixed selection — image and video files convert separately"))
+            }
+            addSkippedItemsNote(to: submenu, plan: plan)
+        } else if plan.hasImages {
+            // A single media kind needs no extra category level. The target
+            // formats themselves say what the selection will become.
+            if addImageTargets(for: plan, to: submenu) {
+                addImageSettings(to: submenu)
+            } else {
+                submenu.addItem(imageUnavailableItem())
+            }
+            addSkippedItemsNote(to: submenu, plan: plan)
+        } else if plan.hasVideos {
+            if input.ffmpegAvailable, addVideoTargets(for: plan, to: submenu) {
+                addVideoSettings(to: submenu)
+            } else {
+                submenu.addItem(videoUnavailableItem())
+            }
+            addSkippedItemsNote(to: submenu, plan: plan)
         }
-        if !videos.isEmpty {
-            submenu.addItem(videoItem())
-        }
-        if kinds.contains(.image) && kinds.contains(.video) {
-            let note = NSMenuItem(title: "Mixed selection — each file converts to its own format", action: nil, keyEquivalent: "")
-            note.isEnabled = false
-            submenu.addItem(.separator())
-            submenu.addItem(note)
-        }
+
+        guard !submenu.items.isEmpty else { return nil }
         return item
     }
 
-    private func imageItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Image", action: nil, keyEquivalent: "")
-        item.image = symbol("photo")
-        let submenu = NSMenu(title: "Image")
-        item.submenu = submenu
+    private func imageMenu(for plan: ConversionSelection) -> NSMenu? {
+        let menu = NSMenu(title: "Image")
+        guard addImageTargets(for: plan, to: menu) else { return nil }
+        addImageSettings(to: menu)
+        return menu
+    }
 
-        let current = ImageFormat(rawValue: input.config.image.format) ?? .jpeg
-        for format in ImageFormat.allCases {
-            let formatItem = makeItem(
-                title: format.displayName,
-                symbol: format.systemSymbol,
+    private func videoMenu(for plan: ConversionSelection) -> NSMenu? {
+        let menu = NSMenu(title: "Video")
+        if input.ffmpegAvailable, addVideoTargets(for: plan, to: menu) {
+            addVideoSettings(to: menu)
+        } else {
+            menu.addItem(videoUnavailableItem())
+        }
+        return menu
+    }
+
+    @discardableResult
+    private func addImageTargets(for plan: ConversionSelection, to menu: NSMenu) -> Bool {
+        let targetPlan = plan.imageTargetPlan(
+            preferred: ImageFormat(rawValue: input.config.image.format),
+            supported: input.imageFormats
+        )
+        var added = addTargetSections(
+            targetPlan,
+            to: menu,
+            title: { $0.displayName },
+            symbol: { $0.systemSymbol },
+            action: { .convertImages($0) }
+        )
+        if let format = targetPlan.sameFormatReencode {
+            let isLossy = format.supportsQuality
+            menu.addItem(makeItem(
+                title: isLossy ? "Compress \(format.displayName)" : "Re-encode \(format.displayName)",
+                symbol: isLossy ? "arrow.down.right.and.arrow.up.left" : "arrow.triangle.2.circlepath",
                 action: .convertImages(format)
-            )
-            if format == current { formatItem.state = .on }
-            submenu.addItem(formatItem)
+            ))
+            added = true
         }
-
-        if input.config.showQualityMenu {
-            submenu.addItem(.separator())
-            let qualityItem = NSMenuItem(
-                title: "Quality — \(imageQualityLabel(input.config.image.quality))",
-                action: nil,
-                keyEquivalent: ""
-            )
-            qualityItem.image = symbol("slider.horizontal.3")
-            let qualityMenu = NSMenu(title: "Quality")
-            let currentQuality = input.config.image.quality
-            var matched = false
-            for choice in MenuChoices.imageQualities {
-                let choiceItem = makeItem(title: choice.title, action: .setImageQuality(choice.value))
-                if choice.value == currentQuality {
-                    choiceItem.state = .on
-                    matched = true
-                }
-                qualityMenu.addItem(choiceItem)
-            }
-            if !matched {
-                qualityMenu.addItem(.separator())
-                let customItem = makeItem(title: "Custom (\(currentQuality))", action: .setImageQuality(currentQuality))
-                customItem.state = .on
-                qualityMenu.addItem(customItem)
-            }
-            qualityItem.submenu = qualityMenu
-            submenu.addItem(qualityItem)
-        }
-
-        if input.config.showScaleMenu {
-            let scaleItem = NSMenuItem(
-                title: "Scale — \(MenuChoices.scaleLabel(input.config.image.scale))",
-                action: nil,
-                keyEquivalent: ""
-            )
-            scaleItem.image = symbol("arrow.up.left.and.arrow.down.right")
-            let scaleMenu = NSMenu(title: "Scale")
-            for choice in MenuChoices.scales {
-                let choiceItem = makeItem(title: choice.title, action: .setImageScale(choice.value))
-                if abs(choice.value - input.config.image.scale) < 0.001 { choiceItem.state = .on }
-                scaleMenu.addItem(choiceItem)
-            }
-            scaleItem.submenu = scaleMenu
-            submenu.addItem(scaleItem)
-        }
-        return item
+        return added
     }
 
-    private func videoItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Video", action: nil, keyEquivalent: "")
-        item.image = symbol("film")
-        let submenu = NSMenu(title: "Video")
-        item.submenu = submenu
-
-        let current = VideoFormat(rawValue: input.config.video.format) ?? .mp4
-        for format in VideoFormat.allCases {
-            let formatItem = makeItem(
-                title: format.displayName,
-                symbol: format.systemSymbol,
+    @discardableResult
+    private func addVideoTargets(for plan: ConversionSelection, to menu: NSMenu) -> Bool {
+        let targetPlan = plan.videoTargetPlan(
+            preferred: VideoFormat(rawValue: input.config.video.format),
+            supported: input.videoFormats
+        )
+        var added = addTargetSections(
+            targetPlan,
+            to: menu,
+            title: { $0.displayName },
+            symbol: { $0.systemSymbol },
+            action: { .convertVideos($0) }
+        )
+        if let format = targetPlan.sameFormatReencode {
+            menu.addItem(makeItem(
+                title: "Re-encode \(format.displayName)",
+                symbol: "arrow.triangle.2.circlepath",
                 action: .convertVideos(format)
-            )
-            if format == current { formatItem.state = .on }
-            formatItem.isEnabled = input.ffmpegAvailable
-            submenu.addItem(formatItem)
-        }
-
-        if !input.ffmpegAvailable {
-            submenu.addItem(.separator())
-            submenu.addItem(makeItem(
-                title: "ffmpeg not found — open settings",
-                symbol: "exclamationmark.triangle",
-                action: .openSettings
             ))
-            return item
+            added = true
         }
+        return added
+    }
 
+    private func addTargetSections<Format: Equatable>(
+        _ plan: ConversionTargetPlan<Format>,
+        to menu: NSMenu,
+        title: (Format) -> String,
+        symbol: (Format) -> String,
+        action: (Format) -> MenuAction
+    ) -> Bool {
+        var added = false
+        if !plan.recommended.isEmpty {
+            menu.addItem(informationalItem("Recommended"))
+            for format in plan.recommended {
+                menu.addItem(makeItem(title: title(format), symbol: symbol(format), action: action(format)))
+                added = true
+            }
+            if !plan.others.isEmpty {
+                menu.addItem(.separator())
+            }
+        }
+        for format in plan.others {
+            menu.addItem(makeItem(title: title(format), symbol: symbol(format), action: action(format)))
+            added = true
+        }
+        return added
+    }
+
+    private func addImageSettings(to menu: NSMenu) {
+        guard input.config.showQualityMenu || input.config.showScaleMenu else { return }
+        menu.addItem(.separator())
         if input.config.showQualityMenu {
-            submenu.addItem(.separator())
-            let qualityItem = NSMenuItem(
-                title: "Quality — \(videoQualityLabel(input.config.video.quality))",
-                action: nil,
-                keyEquivalent: ""
-            )
-            qualityItem.image = symbol("slider.horizontal.3")
-            let qualityMenu = NSMenu(title: "Quality")
-            let currentQuality = input.config.video.quality
-            var matched = false
-            for choice in MenuChoices.videoQualities {
-                let choiceItem = makeItem(title: choice.title, action: .setVideoQuality(choice.value))
-                if choice.value == currentQuality {
-                    choiceItem.state = .on
-                    matched = true
-                }
-                qualityMenu.addItem(choiceItem)
-            }
-            if !matched {
-                qualityMenu.addItem(.separator())
-                let customItem = makeItem(title: "Custom (CRF \(currentQuality))", action: .setVideoQuality(currentQuality))
-                customItem.state = .on
-                qualityMenu.addItem(customItem)
-            }
-            qualityItem.submenu = qualityMenu
-            submenu.addItem(qualityItem)
+            menu.addItem(imageQualityItem())
         }
-
         if input.config.showScaleMenu {
-            let scaleItem = NSMenuItem(
-                title: "Resolution — \(MenuChoices.scaleLabel(input.config.video.scale))",
-                action: nil,
-                keyEquivalent: ""
-            )
-            scaleItem.image = symbol("arrow.up.left.and.arrow.down.right")
-            let scaleMenu = NSMenu(title: "Resolution")
-            for choice in MenuChoices.videoScales {
-                let choiceItem = makeItem(title: choice.title, action: .setVideoScale(choice.value))
-                if abs(choice.value - input.config.video.scale) < 0.001 { choiceItem.state = .on }
-                scaleMenu.addItem(choiceItem)
-            }
-            scaleItem.submenu = scaleMenu
-            submenu.addItem(scaleItem)
+            menu.addItem(imageScaleItem())
         }
-        return item
+    }
+
+    private func addVideoSettings(to menu: NSMenu) {
+        guard input.config.showQualityMenu || input.config.showScaleMenu else { return }
+        menu.addItem(.separator())
+        if input.config.showQualityMenu {
+            menu.addItem(videoQualityItem())
+        }
+        if input.config.showScaleMenu {
+            menu.addItem(videoScaleItem())
+        }
+    }
+
+    private func imageQualityItem() -> NSMenuItem {
+        let currentQuality = input.config.image.quality
+        let qualityItem = NSMenuItem(
+            title: "Quality — \(imageQualityLabel(currentQuality))",
+            action: nil,
+            keyEquivalent: ""
+        )
+        qualityItem.image = symbol("slider.horizontal.3")
+        let qualityMenu = NSMenu(title: "Quality")
+        var matched = false
+        for choice in MenuChoices.imageQualities {
+            let choiceItem = makeItem(title: choice.title, action: .setImageQuality(choice.value))
+            if choice.value == currentQuality {
+                choiceItem.state = .on
+                matched = true
+            }
+            qualityMenu.addItem(choiceItem)
+        }
+        if !matched {
+            qualityMenu.addItem(.separator())
+            let customItem = makeItem(title: "Custom (\(currentQuality))", action: .setImageQuality(currentQuality))
+            customItem.state = .on
+            qualityMenu.addItem(customItem)
+        }
+        qualityItem.submenu = qualityMenu
+        return qualityItem
+    }
+
+    private func imageScaleItem() -> NSMenuItem {
+        let scaleItem = NSMenuItem(
+            title: "Scale — \(MenuChoices.scaleLabel(input.config.image.scale))",
+            action: nil,
+            keyEquivalent: ""
+        )
+        scaleItem.image = symbol("arrow.up.left.and.arrow.down.right")
+        let scaleMenu = NSMenu(title: "Scale")
+        for choice in MenuChoices.scales {
+            let choiceItem = makeItem(title: choice.title, action: .setImageScale(choice.value))
+            if abs(choice.value - input.config.image.scale) < 0.001 { choiceItem.state = .on }
+            scaleMenu.addItem(choiceItem)
+        }
+        scaleItem.submenu = scaleMenu
+        return scaleItem
+    }
+
+    private func videoQualityItem() -> NSMenuItem {
+        let currentQuality = input.config.video.quality
+        let qualityItem = NSMenuItem(
+            title: "Quality — \(videoQualityLabel(currentQuality))",
+            action: nil,
+            keyEquivalent: ""
+        )
+        qualityItem.image = symbol("slider.horizontal.3")
+        let qualityMenu = NSMenu(title: "Quality")
+        var matched = false
+        for choice in MenuChoices.videoQualities {
+            let choiceItem = makeItem(title: choice.title, action: .setVideoQuality(choice.value))
+            if choice.value == currentQuality {
+                choiceItem.state = .on
+                matched = true
+            }
+            qualityMenu.addItem(choiceItem)
+        }
+        if !matched {
+            qualityMenu.addItem(.separator())
+            let customItem = makeItem(title: "Custom (CRF \(currentQuality))", action: .setVideoQuality(currentQuality))
+            customItem.state = .on
+            qualityMenu.addItem(customItem)
+        }
+        qualityItem.submenu = qualityMenu
+        return qualityItem
+    }
+
+    private func videoScaleItem() -> NSMenuItem {
+        let scaleItem = NSMenuItem(
+            title: "Resolution — \(MenuChoices.scaleLabel(input.config.video.scale))",
+            action: nil,
+            keyEquivalent: ""
+        )
+        scaleItem.image = symbol("arrow.up.left.and.arrow.down.right")
+        let scaleMenu = NSMenu(title: "Resolution")
+        for choice in MenuChoices.videoScales {
+            let choiceItem = makeItem(title: choice.title, action: .setVideoScale(choice.value))
+            if abs(choice.value - input.config.video.scale) < 0.001 { choiceItem.state = .on }
+            scaleMenu.addItem(choiceItem)
+        }
+        scaleItem.submenu = scaleMenu
+        return scaleItem
     }
 
     // MARK: - Terminal
@@ -371,6 +455,19 @@ final class MenuBuilder {
 
     private func matchesScope(_ action: CustomAction) -> Bool {
         let kinds = input.selection.map(FileKind.detect)
+        // With no selected item, Finder's container menu still targets the
+        // folder itself, so folder-scoped actions should remain available there.
+        if kinds.isEmpty {
+            switch action.scope {
+            case .any:
+                return true
+            case .folders:
+                guard let target = input.target else { return false }
+                return FileKind.detect(target) == .folder
+            case .files, .images, .videos:
+                return false
+            }
+        }
         switch action.scope {
         case .any:
             return true
@@ -394,6 +491,45 @@ final class MenuBuilder {
         item.tag = actions.count
         if let name { item.image = symbol(name) }
         return item
+    }
+
+    private func submenuItem(title: String, symbol name: String, submenu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.image = symbol(name)
+        item.submenu = submenu
+        return item
+    }
+
+    private func informationalItem(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    private func imageUnavailableItem() -> NSMenuItem {
+        makeItem(
+            title: "No image encoders available — open settings…",
+            symbol: "exclamationmark.triangle",
+            action: .openSettings
+        )
+    }
+
+    private func videoUnavailableItem() -> NSMenuItem {
+        let title = input.ffmpegAvailable
+            ? "No supported video encoders found — open settings…"
+            : "Video conversion needs ffmpeg — open settings…"
+        return makeItem(
+            title: title,
+            symbol: "exclamationmark.triangle",
+            action: .openSettings
+        )
+    }
+
+    private func addSkippedItemsNote(to menu: NSMenu, plan: ConversionSelection) {
+        guard plan.ignoredCount > 0 else { return }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let noun = plan.ignoredCount == 1 ? "item" : "items"
+        menu.addItem(informationalItem("\(plan.ignoredCount) other \(noun) will be skipped"))
     }
 
     private func symbol(_ name: String) -> NSImage? {
