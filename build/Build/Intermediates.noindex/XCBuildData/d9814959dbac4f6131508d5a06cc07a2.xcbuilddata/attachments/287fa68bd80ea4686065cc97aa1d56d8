@@ -53,6 +53,11 @@
     "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/ImageConverter.bc",
     "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/ImageConverter.o"
   },
+  "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/JobStatus.swift" : {
+    "index-unit-output-path" : "/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/JobStatus.o",
+    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/JobStatus.bc",
+    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/JobStatus.o"
+  },
   "/Volumes/Dev Drive/apps/BunonContext/Sources/Shared/Log.swift" : {
     "index-unit-output-path" : "/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/Log.o",
     "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonFinderSync.build/Objects-normal/arm64/Log.bc",

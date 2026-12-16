@@ -943,8 +943,8 @@ private struct AboutSettingsView: View {
     }
 
     private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.4"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.7"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
         return "\(version) (\(build))"
     }
 }

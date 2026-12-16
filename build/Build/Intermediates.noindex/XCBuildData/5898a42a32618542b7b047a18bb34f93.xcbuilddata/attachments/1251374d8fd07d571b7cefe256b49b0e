@@ -18,11 +18,6 @@
     "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/CLI.bc",
     "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/CLI.o"
   },
-  "/Volumes/Dev Drive/apps/BunonContext/Sources/App/DocsPreview.swift" : {
-    "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/DocsPreview.o",
-    "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/DocsPreview.bc",
-    "object" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/DocsPreview.o"
-  },
   "/Volumes/Dev Drive/apps/BunonContext/Sources/App/JobCenter.swift" : {
     "index-unit-output-path" : "/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/JobCenter.o",
     "llvm-bc" : "/Volumes/Dev Drive/apps/BunonContext/build/Build/Intermediates.noindex/BunonContext.build/Release/BunonContext.build/Objects-normal/arm64/JobCenter.bc",

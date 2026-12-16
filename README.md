@@ -15,8 +15,9 @@ opening folders in a terminal, and running custom actions.
   shell scripts; opens any installed terminal at the selected folder.
 - **Custom actions** — shell commands, applications or URLs, with per-run output logs,
   action import/export and full settings backup.
-- **Every mounted volume** — the Finder extension follows the boot volume and all visible
-  mounted volumes, and updates when drives are attached or removed.
+- **Every visible volume** — works across the boot volume and every mounted volume, including
+  files and folders in their roots, from Finder windows and the sidebar. It updates when
+  drives are attached or removed, and mounted volumes keep drive-style sidebar icons.
 - **Setup Status** — checks the Finder extension, ffmpeg, WebP and output location, with
   copyable install commands.
 
@@ -41,7 +42,6 @@ action output is in `Logs/Actions/`.
 ## Notes
 
 - Finder Sync extensions cannot add items to the desktop or other apps.
-- Monitoring a whole volume can make Finder use the extension's icon for that volume.
 - Video conversion needs `ffmpeg`; WebP needs `cwebp`. Other image targets depend on the
   installed ImageIO codecs.
 - The app is ad-hoc signed and not notarized.

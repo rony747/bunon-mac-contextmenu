@@ -7,3 +7,8 @@
 /Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
 /Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
 /Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
+/Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
+/Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
+/Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
+/Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app
+/Volumes/Dev Drive/apps/BunonContext/build/Build/Products/Release/BunonContext.app

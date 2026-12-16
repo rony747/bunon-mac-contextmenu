@@ -4,6 +4,8 @@ import FinderSync
 @objc(FinderSync)
 final class FinderSync: FIFinderSync {
     private var pendingActions: [MenuAction] = []
+    private var pendingSelection: [URL] = []
+    private var pendingTarget: URL?
     private let workQueue = DispatchQueue(label: "com.bunon.context.finder-actions", qos: .userInitiated)
     private var volumeObservers: [NSObjectProtocol] = []
     private lazy var menuIcon: NSImage? = {
@@ -28,9 +30,6 @@ final class FinderSync: FIFinderSync {
         }
     }
 
-    /// Finder Sync monitoring does not cross file-system boundaries, so a
-    /// root-only directory list misses every other mounted volume. Watch all
-    /// visible volumes and follow mounts, renames and unmounts at runtime.
     private func observeVolumeChanges() {
         let center = NSWorkspace.shared.notificationCenter
         let names: [Notification.Name] = [
@@ -40,13 +39,34 @@ final class FinderSync: FIFinderSync {
         ]
         for name in names {
             let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.updateMonitoredDirectories()
+                // Finder can drop an icon claim while volumes settle after a
+                // mount; re-assert on a small delay ladder.
+                for delay in [0.4, 1.5, 3.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        self?.updateMonitoredDirectories()
+                    }
+                }
             }
             volumeObservers.append(observer)
         }
     }
 
     private func updateMonitoredDirectories() {
+        // Finder Sync directory matching does not cross file-system boundaries,
+        // so the boot volume alone misses other mounted volumes. Monitor every
+        // visible root so every item in every folder gets the menu. Finder draws
+        // a monitored root's sidebar icon from the app's CFBundleSymbolName,
+        // which Info.plist sets to the drive SF Symbol.
+        let directories = Self.discoverMonitoredDirectories()
+        let controller = FIFinderSyncController.default()
+        // An identical set is a no-op, so clear first to force Finder to
+        // re-register the roots and their sidebar icon claim.
+        controller.directoryURLs = []
+        controller.directoryURLs = directories
+        Log.info("Monitoring \(directories.count) directories: \(directories.map(\.path).sorted().joined(separator: ", "))")
+    }
+
+    private static func discoverMonitoredDirectories() -> Set<URL> {
         var directories: Set<URL> = [URL(fileURLWithPath: "/", isDirectory: true)]
         if let volumes = FileManager.default.mountedVolumeURLs(
             includingResourceValuesForKeys: nil,
@@ -54,8 +74,7 @@ final class FinderSync: FIFinderSync {
         ) {
             directories.formUnion(volumes.map(\.standardizedFileURL))
         }
-        FIFinderSyncController.default().directoryURLs = directories
-        Log.info("Monitoring \(directories.count) directories: \(directories.map(\.path).sorted().joined(separator: ", "))")
+        return directories
     }
 
     /// Finder menus are drawn from this process, so template symbol images are
@@ -75,15 +94,29 @@ final class FinderSync: FIFinderSync {
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-        guard menuKind == .contextualMenuForItems || menuKind == .contextualMenuForContainer else {
+        switch menuKind {
+        case .contextualMenuForItems, .contextualMenuForContainer, .contextualMenuForSidebar:
+            break
+        default:
             return nil
         }
         applySystemAppearance()
 
         let controller = FIFinderSyncController.default()
-        let selection = controller.selectedItemURLs() ?? []
-        let target = controller.targetedURL()
-        Log.info("Menu requested: kind=\(menuKind.rawValue) selection=\(selection.count) target=\(target?.path ?? "nil")")
+        let rawSelection = controller.selectedItemURLs() ?? []
+        let rawTarget = controller.targetedURL()
+        let selection: [URL]
+        let target: URL?
+        if menuKind == .contextualMenuForSidebar {
+            // On a sidebar menu, Finder reports the displayed folder as the
+            // target and the clicked sidebar item in selectedItemURLs().
+            selection = rawSelection
+            target = rawSelection.first ?? rawTarget
+        } else {
+            selection = rawSelection
+            target = rawTarget
+        }
+        Log.info("Menu requested: kind=\(menuKind.rawValue) selection=\(selection.map(\.path)) target=\(target?.path ?? "nil")")
 
         let config = ConfigStore.shared.load()
         let input = MenuBuildInput(
@@ -106,6 +139,8 @@ final class FinderSync: FIFinderSync {
             action: #selector(handleMenuAction(_:))
         ).build()
         pendingActions = result.actions
+        pendingSelection = selection
+        pendingTarget = target
         return result.menu
     }
 
@@ -116,9 +151,8 @@ final class FinderSync: FIFinderSync {
             return
         }
         let action = pendingActions[index]
-        let controller = FIFinderSyncController.default()
-        let selection = controller.selectedItemURLs() ?? []
-        let target = controller.targetedURL()
+        let selection = pendingSelection
+        let target = pendingTarget
         Log.info("Menu action: \(action.debugDescription) selection=\(selection.count)")
 
         // Copy Path is instant and needs no file access.
